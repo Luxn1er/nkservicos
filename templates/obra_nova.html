@@ -78,23 +78,8 @@
           <div id="campos-pedido" style="display: {% if oc.ativo %}flex{% else %}none{% endif %}; flex-direction: column; align-items: flex-start; gap: 0; width: 100%;">
             <label style="margin-top: 10px;">Fornecedor</label>
             <input type="text" name="oc_fornecedor" placeholder="Fornecedor" style="min-width: 300px;" value="{{ oc.fornecedor }}">
-            <label style="margin-top: 10px;">Tipo</label>
-            <select name="oc_tipo" id="oc-tipo" onchange="alternarItemPedido()" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
-              {% for t in tipos %}<option value="{{ t }}" {% if oc.tipo == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
-            </select>
-            <span id="oc-campo-material" style="display: flex; flex-direction: column; align-items: flex-start;">
-              <label style="margin-top: 10px;">Material</label>
-              <input type="text" name="oc_material" id="oc-input-material" placeholder="Material" style="min-width: 300px;" value="{{ oc.material }}">
-            </span>
-            <span id="oc-campo-outros" style="display: none; flex-direction: column; align-items: flex-start;">
-              <label style="margin-top: 10px;">Especifique o tipo</label>
-              <select name="oc_especificacao" id="oc-especificacao" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
-                <option value="">Especifique o tipo...</option>
-                {% for e in especificacoes %}<option value="{{ e }}" {% if oc.especificacao == e %}selected{% endif %}>{{ e }}</option>{% endfor %}
-              </select>
-              <label style="margin-top: 10px;">O que vai ser comprado?</label>
-              <input type="text" name="oc_descricao" id="oc-input-descricao" placeholder="O que vai ser comprado?" style="min-width: 300px;" value="{{ oc.descricao }}">
-            </span>
+            <label style="margin-top: 10px;">Material</label>
+            <input type="text" name="oc_material" id="oc-input-material" placeholder="Material" style="min-width: 300px;" value="{{ oc.material }}">
             <label style="margin-top: 10px;">Quantidade</label>
             <input type="text" name="oc_quantidade" placeholder="Quantidade" style="min-width: 300px;" value="{{ oc.quantidade }}">
             <label style="margin-top: 10px;">Valor (R$)</label>
@@ -126,24 +111,11 @@
       }
       botao.closest('.linha-material').remove();
     }
-    /* Pedido de compra: mostra/esconde os campos e alterna o campo de item. */
+    /* Pedido de compra (so materiais): mostra/esconde os campos. */
     function alternarPedidoCompra() {
       var ativo = document.getElementById('oc-ativo').checked;
       document.getElementById('campos-pedido').style.display = ativo ? 'flex' : 'none';
     }
-    function alternarItemPedido() {
-      var tipo = document.getElementById('oc-tipo').value;
-      var campoMaterial = document.getElementById('oc-campo-material');
-      var campoOutros = document.getElementById('oc-campo-outros');
-      if (tipo === 'outros') {
-        campoMaterial.style.display = 'none';
-        campoOutros.style.display = 'flex';
-      } else {
-        campoMaterial.style.display = 'flex';
-        campoOutros.style.display = 'none';
-      }
-    }
-    document.addEventListener('DOMContentLoaded', alternarItemPedido);
     /* Menu lateral (gaveta) no celular: abre/fecha com o botao hamburguer. */
     function alternarMenu(e) {
       if (e) e.stopPropagation();

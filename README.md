@@ -129,9 +129,10 @@ Ao cadastrar a obra já dá para **adicionar materiais do estoque**
 (seção opcional, com linhas de material + quantidade: cada linha vira
 uma retirada para a obra nova, com baixa no estoque pelo custo médio e
 soma no gasto da obra) e **abrir um pedido de compra para esta obra**
-(seção opcional: fornecedor, tipo material/outros, item, quantidade e
+(seção opcional, **só materiais**: fornecedor, material, quantidade e
 valor — o pedido nasce **Pendente**, aguardando a aprovação do
-Financeiro, igual às ordens criadas em Ordem de Compra). Se a
+Financeiro, igual às ordens criadas em Ordem de Compra; não há tipo
+"outros" aqui, só na página Ordem de Compra). Se a
 quantidade de algum material passar do estoque, a obra **não** é
 criada e o formulário volta com os dados preenchidos. O detalhe da
 obra mostra os materiais retirados e as ordens de compra dela.
