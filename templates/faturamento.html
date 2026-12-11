@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Faturamento - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento" class="ativo">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Faturamento</h1>
+      <p style="margin-bottom: 15px;">O quanto a empresa faturou com os serviços: soma das NFS-e emitidas. As retiradas de material para a obra <b>não</b> entram aqui, porque são gasto, não receita.</p>
+      {% if quantidade == 0 %}
+      <div class="painel" style="margin-bottom: 20px; padding: 15px;"><b>Nenhuma NFS-e emitida ainda.</b> Os totais abaixo estão em R$ 0,00. Emita uma NFS-e na página <a href="/nota-fiscal" style="color: #2f6fb2;">Nota Fiscal</a> para o faturamento aparecer aqui.</div>
+      {% endif %}
+      <div class="cards">
+        <div class="card azul">
+          <div class="numero">R$ {{ "%.2f"|format(total_bruto) }}</div>
+          <div class="titulo">Total faturado (bruto)</div>
+          <div class="rodape"><span>{{ quantidade }} NFS-e</span><span><a href="/nota-fiscal">Nota Fiscal</a></span></div>
+        </div>
+        <div class="card claro">
+          <div class="numero">R$ {{ "%.2f"|format(total_liquido) }}</div>
+          <div class="titulo">Total líquido</div>
+          <div class="rodape"><span>Bruto menos ISS</span><span></span></div>
+        </div>
+        <div class="card claro">
+          <div class="numero">R$ {{ "%.2f"|format(total_iss) }}</div>
+          <div class="titulo">Total de ISS</div>
+          <div class="rodape"><span>Imposto sobre os serviços</span><span></span></div>
+        </div>
+      </div>
+      <div class="painel" style="margin-bottom: 20px;">
+        <h2>Faturamento por obra</h2>
+        <table>
+          <tr><th>Obra</th><th>Nº de NFS-e</th><th>Valor bruto</th><th>ISS</th><th>Valor líquido</th></tr>
+          {% for item in por_obra %}
+          <tr><td>{{ item.obra }}</td><td>{{ item.quantidade }}</td><td>R$ {{ "%.2f"|format(item.bruto) }}</td><td>R$ {{ "%.2f"|format(item.iss) }}</td><td>R$ {{ "%.2f"|format(item.liquido) }}</td></tr>
+          {% else %}
+          <tr><td colspan="5">Nenhuma NFS-e emitida ainda.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+      <div class="painel" style="margin-bottom: 20px;">
+        <h2>Faturamento por mês</h2>
+        <table>
+          <tr><th>Mês</th><th>Nº de NFS-e</th><th>Valor bruto</th><th>ISS</th><th>Valor líquido</th></tr>
+          {% for item in por_mes %}
+          <tr><td>{{ item.mes_label }}</td><td>{{ item.quantidade }}</td><td>R$ {{ "%.2f"|format(item.bruto) }}</td><td>R$ {{ "%.2f"|format(item.iss) }}</td><td>R$ {{ "%.2f"|format(item.liquido) }}</td></tr>
+          {% else %}
+          <tr><td colspan="5">Nenhuma NFS-e emitida ainda.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+      <div class="painel">
+        <h2>NFS-e que formam o faturamento</h2>
+        <table>
+          <tr><th>Nº interno</th><th>Data</th><th>Obra</th><th>Tomador</th><th>Serviço</th><th>Valor bruto</th><th>ISS</th><th>Valor líquido</th><th>Status</th></tr>
+          {% for n in notas %}
+          <tr>
+            <td>{{ n.numero }}</td>
+            <td>{{ n.data }}</td>
+            <td>{{ n.obra }}</td>
+            <td>{{ n.tomador_nome }}</td>
+            <td>{{ n.descricao_servico }}</td>
+            <td>R$ {{ "%.2f"|format(n.valor_bruto) }}</td>
+            <td>R$ {{ "%.2f"|format(n.valor_iss) }}</td>
+            <td>R$ {{ "%.2f"|format(n.valor_liquido) }}</td>
+            <td>{{ n.status }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="9">Nenhuma NFS-e emitida ainda.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

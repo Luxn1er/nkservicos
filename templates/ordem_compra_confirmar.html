@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confirmar Ordem de Compra - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra" class="ativo">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Confirmar ordem de compra</h1>
+      <div class="painel" style="margin-bottom: 20px;">
+        <h2>Confira os dados antes de enviar</h2>
+        <table>
+          <tr><th>Fornecedor</th><td>{{ dados.fornecedor }}</td></tr>
+          {% if dados.tipo == "outros" %}<tr><th>O que vai ser comprado</th><td>{{ dados.material }}</td></tr>{% else %}<tr><th>Material</th><td>{{ dados.material }}</td></tr>{% endif %}
+          <tr><th>Tipo de compra</th><td>{{ dados.tipo_exibir or dados.tipo }}</td></tr>
+          {% if dados.tipo == "outros" %}<tr><th>Especificação</th><td>{{ dados.especificacao }}</td></tr>{% endif %}
+          <tr><th>Quantidade</th><td>{{ dados.quantidade }}</td></tr>
+          <tr><th>Obra</th><td>{{ dados.obra or "—" }}</td></tr>
+          <tr><th><b>Valor total</b></th><td><b>R$ {{ "%.2f"|format(dados.valor) }}</b></td></tr>
+        </table>
+        <p style="padding: 15px; font-size: 15px; background: #fff8e1;"><b>Atenção:</b> esta ordem de compra é do tipo <b>{{ dados.tipo_exibir or dados.tipo }}</b>, no valor total de <b>R$ {{ "%.2f"|format(dados.valor) }}</b>.{% if dados.tipo == "material" %} Ao receber, o material entra no estoque.{% else %} Este tipo não entra no estoque — é uma despesa, não material.{% endif %}</p>
+        <div class="acoes-confirmar" style="padding: 0 15px 15px;">
+          <form method="post" action="/ordem-compra/confirmar">
+            <input type="hidden" name="fornecedor" value="{{ dados.fornecedor }}">
+            <input type="hidden" name="material" value="{{ dados.material }}">
+            <input type="hidden" name="quantidade" value="{{ dados.quantidade }}">
+            <input type="hidden" name="valor" value="{{ dados.valor }}">
+            <input type="hidden" name="obra" value="{{ dados.obra }}">
+            <input type="hidden" name="tipo" value="{{ dados.tipo }}">
+            <input type="hidden" name="especificacao" value="{{ dados.especificacao or '' }}">
+            <button type="submit" class="btn-confirmar">Confirmar ordem de compra</button>
+          </form>
+          <a href="/ordem-compra" class="btn-cancelar">Cancelar</a>
+          <a href="/ordem-compra" class="btn-icone azul" title="Voltar sem criar" aria-label="Voltar sem criar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg><span class="sr-only">Voltar</span></a>
+        </div>
+        <p style="padding: 0 15px 15px; font-size: 13px; color: #666;">Se alguma coisa estiver errada, volta sem confirmar — nenhuma ordem é criada.</p>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

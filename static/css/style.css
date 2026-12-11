@@ -1,0 +1,156 @@
+* { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
+body { background: #f2f2f2; color: #333; }
+
+/* Topo verde claro - aqui fica o nome do usuario logado */
+.topo { background: #d9ecc7; height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-bottom: 1px solid #c2d6ae; }
+.topo .logo { font-weight: bold; color: #c0392b; }
+.topo .logo img { height: 40px; width: 40px; object-fit: cover; border-radius: 50%; display: block; }
+.login-caixa .logo-login { text-align: center; margin-bottom: 10px; }
+.login-caixa .logo-login img { height: 90px; width: 90px; object-fit: cover; border-radius: 50%; }
+.topo .usuario { font-size: 14px; }
+.topo .usuario a { color: #2f6fb2; margin-left: 12px; }
+
+/* Layout: menu lateral + conteudo */
+.layout { display: flex; min-height: calc(100vh - 48px); }
+.menu { width: 230px; background: #fafafa; border-right: 1px solid #ddd; padding: 10px 0; flex-shrink: 0; }
+.menu a { display: block; padding: 12px 20px; color: #2f6fb2; text-decoration: none; font-size: 15px; }
+.menu a.ativo { background: #e8f5d8; font-weight: bold; }
+.menu a:hover { background: #eee; }
+.conteudo { flex: 1; padding: 20px 30px; }
+.conteudo h1 { font-size: 24px; font-weight: normal; margin-bottom: 20px; }
+
+/* Cards do topo */
+.cards { display: flex; gap: 20px; margin-bottom: 20px; }
+.card { flex: 1; border-radius: 6px; overflow: hidden; border: 1px solid #2f6fb2; }
+.card.azul { background: #2f6fb2; color: #fff; }
+.card.claro { background: #dbeafe; color: #1e4e7a; border-color: #9ec5e8; }
+.card .numero { font-size: 42px; font-weight: bold; text-align: right; padding: 15px 20px 0; }
+.card .titulo { text-align: right; padding: 0 20px 15px; font-size: 14px; }
+.card .rodape { background: #fff; color: #333; padding: 10px 15px; font-size: 13px; display: flex; justify-content: space-between; }
+.card .rodape a { color: #2f6fb2; text-decoration: none; }
+
+/* Paineis com graficos */
+.paineis { display: flex; gap: 20px; margin-bottom: 20px; }
+.painel { flex: 1; background: #fff; border: 1px solid #ddd; border-radius: 4px; }
+.painel h2 { font-size: 14px; padding: 12px 15px; border-bottom: 1px solid #eee; font-weight: normal; }
+.painel .corpo { padding: 25px; display: flex; justify-content: center; }
+
+/* Grafico de rosca feito so com CSS */
+.rosca { width: 260px; height: 260px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.rosca.jumbo { background: conic-gradient(#8fb8dd 0 78%, #5b8fc4 78% 88%, #2f6fb2 88% 94%, #1e4e7a 94% 100%); }
+.rosca.cortada { background: conic-gradient(#2f6fb2 0 55%, #1e4e7a 55% 75%, #5b8fc4 75% 88%, #8fb8dd 88% 100%); }
+.rosca .centro { width: 160px; height: 160px; background: #fff; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.rosca .centro b { font-size: 26px; }
+.rosca .centro span { font-size: 20px; }
+
+/* Tabela Perda de material */
+.filtro { display: flex; gap: 10px; padding: 12px 15px; align-items: center; }
+.filtro input { padding: 6px; border: 1px solid #ccc; border-radius: 3px; }
+.filtro button { background: #f39c12; color: #fff; border: none; padding: 7px 16px; border-radius: 3px; cursor: pointer; }
+table { width: 100%; border-collapse: collapse; }
+table th, table td { text-align: left; padding: 10px 15px; border-top: 1px solid #eee; font-size: 14px; }
+
+/* Login */
+.login-pagina { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+.login-caixa { background: #fff; padding: 30px; border-radius: 6px; width: 320px; border: 1px solid #ddd; }
+.login-caixa h1 { margin-bottom: 20px; text-align: center; }
+.login-caixa label { display: block; margin: 12px 0 5px; font-size: 14px; }
+.login-caixa input { width: 100%; padding: 9px; border: 1px solid #ccc; border-radius: 4px; }
+.login-caixa button { width: 100%; margin-top: 20px; padding: 10px; background: #2f6fb2; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 15px; }
+.erro { background: #fde8e8; color: #c0392b; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 10px; }
+
+/* Tabelas e paineis: rolam para o lado no celular em vez de quebrar a pagina */
+.painel { overflow-x: auto; }
+img { max-width: 100%; height: auto; }
+
+/* ---- Celular (ate 768px) ---- */
+@media (max-width: 768px) {
+  /* Topo: logo e usuario cabem na tela, sem cortar */
+  .topo { height: auto; min-height: 48px; flex-wrap: wrap; padding: 8px 12px; gap: 6px; }
+  .topo .logo img { height: 36px; width: 36px; }
+  .topo .usuario { font-size: 13px; }
+  .topo .usuario a { margin-left: 8px; }
+
+  /* Menu lateral vira menu horizontal no topo, rolavel para o lado */
+  .layout { flex-direction: column; min-height: 0; }
+  .menu { width: 100%; border-right: none; border-bottom: 1px solid #ddd; padding: 0;
+          display: flex; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .menu a { flex: 0 0 auto; padding: 12px 14px; font-size: 14px; white-space: nowrap; }
+  .menu div { display: none; }
+
+  /* Conteudo e cards empilham */
+  .conteudo { padding: 15px; }
+  .conteudo h1 { font-size: 20px; }
+  .cards, .paineis { flex-direction: column; }
+  .card .numero { font-size: 32px; }
+  .rosca { width: 220px; height: 220px; }
+  .rosca .centro { width: 130px; height: 130px; }
+
+  /* Tabelas rolam para o lado dentro do painel, sem estourar a pagina */
+  table { min-width: 560px; }
+  table th, table td { padding: 8px 10px; font-size: 13px; }
+
+  /* Formularios e botoes com tamanho de toque (botoes de icone ficam fora: sao pequenos por definicao, ver .btn-icone abaixo) */
+  .filtro { flex-wrap: wrap; }
+  .filtro input, .filtro select { flex: 1 1 140px; min-height: 44px; padding: 10px; font-size: 16px; }
+  .filtro button:not(.btn-icone), button:not(.btn-icone):not(.btn-confirmar) { min-height: 44px; padding: 12px 18px; font-size: 15px; }
+  .login-caixa input { min-height: 44px; font-size: 16px; }
+  .login-caixa button { min-height: 48px; }
+
+  /* Login cabe na tela do celular */
+  .login-pagina { padding: 16px; }
+  .login-caixa { width: 100%; max-width: 360px; padding: 24px 20px; }
+}
+
+/* Botoes de icone (imprimir / gerar / emitir / receber / baixar Excel): so o icone SVG, sem texto visivel.
+   Pequenos e sempre do mesmo tamanho (28x28, icone 16px). As regras ficam DEPOIS da
+   media query de celular de proposito, para a regra de toque (min-height/padding
+   para botoes comuns) nao inflar os icones. */
+.btn-icone, a.btn-icone, button.btn-icone { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; min-width: 28px; min-height: 28px; max-width: 28px; max-height: 28px; padding: 0; margin: 0; flex: 0 0 28px; background: #f39c12; color: #fff; border: none; border-radius: 6px; cursor: pointer; text-decoration: none; vertical-align: middle; font-size: 0; line-height: 1; }
+.btn-icone.azul { background: #2f6fb2; }
+/* Amarelo = aguardando baixa (ordem Pendente); verde = baixa ja feita (Recebida). */
+.btn-icone.amarelo { background: #f1c40f; color: #333; }
+.btn-icone.verde { background: #27ae60; }
+.btn-icone svg, a.btn-icone svg, button.btn-icone svg { width: 16px; height: 16px; min-width: 16px; min-height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 16px; display: block; }
+.btn-icone:hover { opacity: 0.85; }
+/* Botao de icone dentro do formulario de filtro (criar ordem): sem o padding de botao comum. */
+.filtro button.btn-icone, .filtro a.btn-icone { padding: 0 !important; min-height: 28px !important; }
+/* Trava de tamanho: nenhum botao de icone dentro de tabela (como o de
+   receber a ordem) pode inflar — fica sempre 28x28, icone 16px. */
+.painel table .btn-icone, .painel table button.btn-icone, table .btn-icone { width: 28px !important; height: 28px !important; min-width: 28px !important; min-height: 28px !important; max-width: 28px !important; max-height: 28px !important; padding: 0 !important; font-size: 0 !important; }
+.painel table .btn-icone svg, table .btn-icone svg { width: 16px !important; height: 16px !important; min-width: 16px !important; min-height: 16px !important; max-width: 16px !important; max-height: 16px !important; }
+
+/* ---- Formulario da Ordem de Compra: grade proporcional ----
+   Antes era um flex (.filtro) sem larguras: os selects ficavam
+   estreitos, o campo "O que vai ser comprado?" esticava e o botao
+   ficava solto. Agora e uma grade de 4 colunas iguais: todos os
+   campos tem a mesma altura e larguras equilibradas, e o botao de
+   icone fica alinhado no fim da ultima linha. Os <span> que
+   agrupam Material / especificacao+descricao usam display:contents,
+   entao os campos de dentro viram itens da grade (o JS continua
+   mostrando/escondendo os spans com display none / vazio). */
+.form-ordem { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: center; }
+.form-ordem > input, .form-ordem > select, .form-ordem input, .form-ordem select { width: 100%; min-width: 0; height: 38px; padding: 8px 10px; font-size: 14px; box-sizing: border-box; }
+.form-ordem #campo-material, .form-ordem #campo-outros { display: contents; }
+.form-ordem .btn-icone { grid-column: -1; justify-self: end; align-self: center; }
+@media (max-width: 768px) {
+  .form-ordem { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-ordem > input, .form-ordem > select, .form-ordem input, .form-ordem select { height: 44px; font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .form-ordem { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Botao principal de confirmar (telas de confirmacao): verde, texto branco, cantos arredondados */
+.btn-confirmar { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 10px 22px; background: #27ae60; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 15px; font-weight: bold; line-height: 1.2; }
+.btn-confirmar:hover { background: #219150; }
+.btn-confirmar:active { background: #1e8449; }
+
+/* Botao Cancelar (telas de confirmacao): neutro/cinza, mesmo tamanho e cantos do Confirmar */
+.btn-cancelar { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 10px 22px; background: #ececec; color: #333; border: 1px solid #ccc; border-radius: 6px; cursor: pointer; font-size: 15px; font-weight: bold; line-height: 1.2; text-decoration: none; }
+.btn-cancelar:hover { background: #dcdcdc; }
+
+/* Linha de acoes das telas de confirmacao: botoes alinhados no centro, sem esticar */
+.acoes-confirmar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.acoes-confirmar form { margin: 0; display: flex; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Retirada para Obra - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada" class="ativo">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Retirada para Obra</h1>
+      <p style="margin-bottom: 15px;">Tira o material do estoque e soma o gasto na obra. O valor é calculado pelo custo médio do material — a confirmar com a NK Serviços. Antes de enviar, aparece uma tela de confirmação com o material, a obra e o valor total. A retirada é o registro da saída do material para a obra. Se não tiver estoque suficiente, a retirada é bloqueada. Se fizer algo errado, dá para desfazer com o botão de estorno na lista abaixo: o material volta para o estoque e o valor sai do gasto da obra.</p>
+      {% if erro %}
+      <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>{{ erro }}</b></div>
+      {% endif %}
+      {% if aviso == "estornada" %}
+      <div class="painel" style="margin-bottom: 20px;">Retirada estornada: o material voltou para o estoque e o valor saiu do gasto da obra.</div>
+      {% elif aviso == "ja_estornada" %}
+      <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>Essa retirada já foi estornada antes — não dá para estornar de novo.</b></div>
+      {% elif aviso == "nao_encontrada" %}
+      <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>Retirada não encontrada.</b></div>
+      {% endif %}
+      <div class="painel" style="margin-bottom: 20px;">
+        <form method="post" action="/retirada" class="filtro" style="flex-wrap: wrap;">
+          <select name="obra" required>
+            <option value="">Escolha a obra</option>
+            {% for o in obras %}<option>{{ o.nome }}</option>{% endfor %}
+          </select>
+          <select name="material" required>
+            <option value="">Escolha o material</option>
+            {% for m in materiais %}<option value="{{ m.material }}">{{ m.material }} — {{ m.quantidade }} {{ m.unidade }} em estoque (R$ {{ "%.2f"|format(m.custo_medio) }})</option>{% endfor %}
+          </select>
+          <input type="number" min="1" step="1" name="quantidade" placeholder="Quantidade" required>
+          <button type="submit">Retirar material</button>
+        </form>
+      </div>
+      <div class="painel">
+        <h2>Retiradas feitas</h2>
+        <table>
+          <tr><th>Obra</th><th>Material</th><th>Quantidade</th><th>Custo unitário</th><th>Valor total</th><th>Status</th><th>Estornar</th></tr>
+          {% for r in retiradas %}
+          <tr><td>{{ r.obra }}</td><td>{{ r.material }}</td><td>{{ r.quantidade }} {{ r.unidade }}</td><td>R$ {{ "%.2f"|format(r.custo_unitario) }}</td><td>R$ {{ "%.2f"|format(r.valor_total) }}</td><td>{% if (r.status or 'ativa') == 'estornada' %}estornada{% else %}ativa{% endif %}</td><td>{% if (r.status or 'ativa') == 'estornada' %}—{% else %}<form method="post" action="/retirada/{{ r.id }}/estornar" style="display: inline;" onsubmit="return confirm('Estornar esta retirada? O material volta para o estoque e o valor sai do gasto da obra.');"><button type="submit" class="btn-icone azul" title="Estornar retirada" aria-label="Estornar retirada"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg><span class="sr-only">Estornar</span></button></form>{% endif %}</td></tr>
+          {% else %}
+          <tr><td colspan="7">Nenhuma retirada ainda.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

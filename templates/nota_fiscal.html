@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nota Fiscal (NFS-e) - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal" class="ativo">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Nota Fiscal de Serviço (NFS-e)</h1>
+      <p style="margin-bottom: 15px;">Emitente: <b>{{ emitente_nome }}</b> — CNPJ {{ emitente_cnpj }} — {{ emitente_cidade }}.</p>
+      <p style="margin-bottom: 15px;"><b>Atenção:</b> esta tela prepara a nota internamente. Ela <b>não</b> é uma NFS-e autorizada pela prefeitura/SEFAZ: não tem número oficial, chave de acesso nem protocolo. A autorização oficial precisa do certificado digital da NK e de um emissor/integração autorizado.</p>
+      {% if erro %}
+      <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>{{ erro }}</b></div>
+      {% endif %}
+      <div class="painel" style="margin-bottom: 20px;">
+        <form method="post" action="/nota-fiscal" class="filtro" style="flex-wrap: wrap;">
+          <select name="obra" required>
+            <option value="">Escolha a obra</option>
+            {% for o in obras %}<option>{{ o.nome }}</option>{% endfor %}
+          </select>
+          <input type="text" name="tomador_nome" placeholder="Tomador / cliente" required>
+          <input type="text" name="tomador_documento" placeholder="CPF ou CNPJ do tomador">
+          <input type="text" name="tomador_endereco" placeholder="Endereço do tomador">
+          <input type="text" name="descricao_servico" placeholder="Descrição do serviço" required style="min-width: 260px;">
+          <input type="number" step="0.01" min="0.01" name="valor_bruto" placeholder="Valor bruto R$" required>
+          <label style="font-size: 14px;">ISS % <input type="number" step="0.01" min="0" max="100" name="aliquota_iss" value="{{ "%.2f"|format(aliquota_padrao) }}" required></label>
+          <select name="status">
+            <option>Rascunho</option>
+            <option>Emitida internamente</option>
+          </select>
+          <button type="submit" class="btn-icone" title="Emitir nota fiscal" aria-label="Emitir nota fiscal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg><span class="sr-only">Emitir nota fiscal</span></button>
+        </form>
+        <p style="padding: 0 15px 12px; font-size: 13px;">Alíquota de ISS padrão: {{ "%.2f"|format(aliquota_padrao) }}% — <b>alíquota a confirmar com o contador da NK — não usar como valor fiscal definitivo</b>. O ISS é calculado como valor bruto × alíquota, e o valor líquido é o valor bruto menos o ISS.</p>
+      </div>
+      <div class="painel">
+        <h2>Notas fiscais de serviço</h2>
+        <table>
+          <tr><th>Nº interno</th><th>Data</th><th>Obra</th><th>Tomador</th><th>Serviço</th><th>Valor bruto</th><th>ISS</th><th>Valor líquido</th><th>Status</th><th></th></tr>
+          {% for n in notas_fiscais %}
+          <tr>
+            <td>{{ n.numero }}</td>
+            <td>{{ n.data }}</td>
+            <td>{{ n.obra }}</td>
+            <td>{{ n.tomador_nome }}</td>
+            <td>{{ n.descricao_servico }}</td>
+            <td>R$ {{ "%.2f"|format(n.valor_bruto) }}</td>
+            <td>R$ {{ "%.2f"|format(n.valor_iss) }} ({{ "%.2f"|format(n.aliquota_iss) }}%)</td>
+            <td>R$ {{ "%.2f"|format(n.valor_liquido) }}</td>
+            <td>{{ n.status }}</td>
+            <td><a href="/nota-fiscal/{{ n.numero }}" class="btn-icone" title="Imprimir NFS-e nº {{ n.numero }}" aria-label="Imprimir NFS-e nº {{ n.numero }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></a></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="10">Nenhuma nota fiscal ainda.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

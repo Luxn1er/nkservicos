@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Usuários - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios" class="ativo">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Usuários</h1>
+      <p style="margin-bottom: 15px;">Só o administrador vê esta página. Crie um usuário para cada pessoa da equipe da NK Serviços. A senha fica guardada com hash no banco, nunca em texto. <strong>Só o administrador troca senhas</strong>: os usuários não podem trocar a própria senha — use o campo “Trocar senha” na lista abaixo.</p>
+      {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+      {% if mensagem %}<p style="color: #2e7d32;">{{ mensagem }}</p>{% endif %}
+      <div class="painel" style="margin-bottom: 20px;">
+        <form method="post" action="/usuarios" class="filtro" style="flex-wrap: wrap;">
+          <input type="hidden" name="acao" value="criar">
+          <input type="text" name="nome" placeholder="Nome da pessoa" required>
+          <input type="text" name="usuario" placeholder="Usuário (login)" required>
+          <input type="password" name="senha" placeholder="Senha" required>
+          <button type="submit">Criar usuário</button>
+        </form>
+      </div>
+      <div class="painel">
+        <h2>Usuários cadastrados</h2>
+        <table>
+          <tr><th>Nome</th><th>Usuário</th><th>Administrador</th><th>Status</th><th>Ação</th></tr>
+          {% for u in usuarios %}
+          <tr>
+            <td>{{ u.nome }}</td>
+            <td>{{ u.usuario }}</td>
+            <td>{{ "Sim" if u.is_admin else "Não" }}</td>
+            <td>{{ "Ativo" if u.ativo else "Desativado" }}</td>
+            <td>
+              {% if u.ativo %}
+              <form method="post" action="/usuarios" style="display:inline;">
+                <input type="hidden" name="acao" value="desativar">
+                <input type="hidden" name="usuario_id" value="{{ u.id }}">
+                <button type="submit">Desativar</button>
+              </form>
+              {% else %}
+              <form method="post" action="/usuarios" style="display:inline;">
+                <input type="hidden" name="acao" value="ativar">
+                <input type="hidden" name="usuario_id" value="{{ u.id }}">
+                <button type="submit">Ativar</button>
+              </form>
+              {% endif %}
+              <form method="post" action="/usuarios" style="display:inline; margin-top: 5px;">
+                <input type="hidden" name="acao" value="trocar_senha">
+                <input type="hidden" name="usuario_id" value="{{ u.id }}">
+                <input type="password" name="senha_nova" placeholder="Senha nova" required style="width: 110px;">
+                <input type="password" name="senha_confirma" placeholder="Confirmar senha" required style="width: 130px;">
+                <button type="submit">Trocar senha</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      <p style="margin-top: 15px; font-size: 13px; color: #666;">Um usuário desativado não consegue entrar no sistema. O administrador não pode desativar a própria conta.</p>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,1399 @@
+# Sistema ADM - Python + Flask + SQLite
+# Login + Obras + Ordem de Compra + Consulta Estoque + Retirada para Obra + Nota Fiscal (NFS-e) + Faturamento
+# Para rodar: pip install -r requirements.txt
+#            python app.py
+#            abrir http://127.0.0.1:5000
+# Login inicial: usuario admin / senha admin123 (senha guardada com hash no banco)
+# O admin deve trocar essa senha em /usuarios (so o admin troca senhas) e criar usuarios reais la.
+# Depois do login, a tela inicial é Obras.
+#
+# Banco de dados: SQLite (biblioteca padrao do Python, sem instalar nada a mais).
+# Na primeira vez que o app.py roda, ele cria o arquivo nk_servicos.db
+# na mesma pasta e preenche com os dados de exemplo. Depois disso, tudo
+# que for criado (ordem de compra, retirada) fica salvo no arquivo e nao
+# se perde quando o sistema fecha ou reinicia.
+
+import io
+import os
+import re
+import sqlite3
+from datetime import date, datetime
+
+from flask import Flask, render_template, request, redirect, url_for, session, send_file
+from werkzeug.security import generate_password_hash, check_password_hash
+from openpyxl import Workbook
+from functools import wraps
+
+app = Flask(__name__)
+# Na Render, defina SECRET_KEY como variável de ambiente (um valor
+# secreto qualquer). Localmente, vale o valor padrão abaixo.
+app.secret_key = os.environ.get("SECRET_KEY", "troque-esta-chave-depois")
+
+# Arquivo do banco: na Render, o caminho vem da variável de ambiente
+# DATABASE_PATH e aponta para o disco persistente (/var/data/...).
+# Localmente, sem essa variável, usa nk_servicos.db na mesma pasta
+# do app.py, como sempre foi.
+PASTA = os.path.dirname(os.path.abspath(__file__))
+BANCO = os.environ.get("DATABASE_PATH", os.path.join(PASTA, "nk_servicos.db"))
+
+# Emitente fixo da NFS-e (dados fornecidos pelo lunier)
+EMITENTE_NOME = "NK Serviços — Engenharia e Telecomunicações"
+EMITENTE_CNPJ = "61.604.077/0001-65"
+EMITENTE_CIDADE = "Manaus - AM"
+
+# Aliquota ISS padrao do formulario. NAO e um valor fiscal definitivo:
+# a aliquota correta depende do servico e do municipio e precisa ser
+# confirmada com o contador da NK antes de qualquer emissao oficial.
+ALIQUOTA_ISS_PADRAO = 5.0
+
+# Tipos de compra da ordem de compra: so "material" e "outros".
+# O formulario tem UM unico campo de item por vez: quando o tipo
+# e "material", aparece so um campo "Material" (nome digitado, nao
+# vem do estoque); quando e "outros", aparecem o campo de
+# especificacao (servicos, gasolina, alimentacao, estadia ou outro)
+# e o campo de descricao do que vai ser comprado. So "material"
+# vai para o estoque; "outros" e despesa, nao estoque. Ordens antigas
+# com tipo servicos/gasolina/alimentacao/estadia sao tratadas como
+# "outros" com o tipo antigo como especificacao (ver migracao em
+# criar_banco() e normalizar_ordem()).
+TIPOS_COMPRA = ["material", "outros"]
+ESPECIFICACOES_OUTROS = ["serviços", "gasolina", "alimentação", "estadia", "outro"]
+TIPOS_ANTIGOS_OUTROS = ["serviços", "gasolina", "alimentação", "estadia"]
+
+
+def normalizar_ordem(ordem):
+    """Normaliza uma ordem de compra para o modelo material/outros.
+
+    Ordens antigas guardadas com tipo servicos/gasolina/alimentacao/
+    estadia viram tipo "outros" com o tipo antigo em especificacao.
+    Devolve o dicionario com os campos "tipo" e "especificacao" certos
+    e "tipo_exibir" pronto para a tela e a planilha.
+    """
+    ordem = dict(ordem)
+    tipo = ordem.get("tipo") or "material"
+    especificacao = ordem.get("especificacao") or ""
+    if tipo in TIPOS_ANTIGOS_OUTROS:
+        especificacao = tipo
+        tipo = "outros"
+    ordem["tipo"] = tipo
+    ordem["especificacao"] = especificacao
+    if tipo == "outros" and especificacao:
+        ordem["tipo_exibir"] = f"Outros ({especificacao})"
+    elif tipo == "material":
+        ordem["tipo_exibir"] = "Material"
+    else:
+        ordem["tipo_exibir"] = "Outros"
+    return ordem
+
+# DADOS DE TESTE (falsos) - servem so para testar o sistema no ar.
+# Nao sao clientes, obras, materiais ou notas reais da NK Servicos.
+# Trocar tudo pelos dados reais da NK antes de usar o sistema de verdade.
+# Coerencia do conjunto: as quantidades do estoque ja sao as finais,
+# depois das retiradas e dos recebimentos de ordem de compra abaixo;
+# o gasto base de cada obra ja inclui o valor das retiradas dela.
+# Clientes de teste
+CLIENTES_EXEMPLO = [
+    ("Cliente Teste 1", "00.000.000/0001-01", "(92) 99999-0001", "Rua Teste, 1 — Manaus - AM"),
+    ("Cliente Teste 2", "00.000.000/0001-02", "(92) 99999-0002", "Av. Teste, 2 — Manaus - AM"),
+    ("Cliente Teste 3", "000.000.000-03", "(92) 99999-0003", "Rua Teste, 3 — Manaus - AM"),
+    ("Cliente Teste 4", "00.000.000/0001-04", "(92) 99999-0004", "Av. Teste, 4 — Manaus - AM"),
+    ("Cliente Teste 5", "000.000.000-05", "(92) 99999-0005", "Rua Teste, 5 — Manaus - AM"),
+]
+# Obras de teste (id, cliente, nome, valor, gasto base, status).
+# O gasto base ja inclui as retiradas da obra (ver RETIRADAS_EXEMPLO).
+OBRAS_EXEMPLO = [
+    (1, "Cliente Teste 1", "Obra Residencial Centro", 150000.00, 45200.00, "Em andamento"),
+    (2, "Cliente Teste 2", "Obra Comercial Manaus", 220000.00, 80300.00, "Em andamento"),
+    (3, "Cliente Teste 3", "Obra Teste — Rede Fibra Bairro Novo", 85000.00, 12000.00, "Em andamento"),
+    (4, "Cliente Teste 4", "Obra Teste — Reforma Escritório", 60000.00, 60000.00, "Concluída"),
+]
+# Retiradas de teste (id, obra, material, quantidade, unidade,
+# custo unitario, valor total, status, numero da nota gerada).
+# Estoque antes -> depois: Tijolo 550 -> 500; Areia 100 -> 90;
+# Cabo UTP 10 -> 8; Fibra optica 5 -> 3.
+RETIRADAS_EXEMPLO = [
+    (1, "Obra Residencial Centro", "Tijolo", 50, "un", 0.90, 45.00, "ativa", None),
+    (2, "Obra Residencial Centro", "Areia", 10, "m3", 8.50, 85.00, "ativa", None),
+    (3, "Obra Comercial Manaus", "Cabo UTP", 2, "caixas", 320.00, 640.00, "ativa", None),
+    (4, "Obra Comercial Manaus", "Fibra optica", 2, "bobinas", 450.00, 900.00, "ativa", None),
+]
+# Ordens de compra de teste (numero, fornecedor, material, quantidade,
+# valor, status, data, obra, tipo, especificacao). A ordem nº 2 (Tinta,
+# 10 latas) ja foi recebida: o estoque de Tinta (20 latas) ja inclui
+# essas 10 (10 que ja tinha + 10 recebidas). As de tipo "outros"
+# nao entram no estoque, mesmo recebidas.
+ORDENS_EXEMPLO = [
+    (1, "Fornecedor Teste 1", "Cimento", "20 sacos", 660.00, "Pendente", "2026-12-10", "", "material", ""),
+    (2, "Fornecedor Teste 2", "Tinta", "10 latas", 550.00, "Recebida", "2026-12-05", "Obra Residencial Centro", "material", ""),
+    (3, "Fornecedor Teste 3", "Instalação de antena (serviço)", "1 serviço", 800.00, "Recebida", "2026-12-03", "Obra Comercial Manaus", "outros", "serviços"),
+    (4, "Fornecedor Teste 1", "Gasolina", "50 litros", 300.00, "Recebida", "2026-12-09", "", "outros", "gasolina"),
+]
+# NFS-e de teste (numero, data, obra, tomador, documento, endereco,
+# servico, valor bruto, aliquota ISS, valor ISS, valor liquido, status).
+# ISS de 5% em todas. Faturamento total: bruto R$ 20.500,00,
+# ISS R$ 1.025,00, liquido R$ 19.475,00 (nov/2026: R$ 12.000,00;
+# dez/2026: R$ 8.500,00).
+NFSE_EXEMPLO = [
+    (1, "2026-12-05", "Obra Residencial Centro", "Cliente Teste 1", "00.000.000/0001-01",
+     "Rua Teste, 1 — Manaus - AM", "Instalação de rede de fibra óptica (teste)",
+     5000.00, 5.0, 250.00, 4750.00, "Emitida internamente"),
+    (2, "2026-11-20", "Obra Comercial Manaus", "Cliente Teste 2", "00.000.000/0001-02",
+     "Av. Teste, 2 — Manaus - AM", "Manutenção de rede e cabeamento (teste)",
+     12000.00, 5.0, 600.00, 11400.00, "Emitida internamente"),
+    (3, "2026-12-08", "Obra Teste — Rede Fibra Bairro Novo", "Cliente Teste 3", "000.000.000-03",
+     "Rua Teste, 3 — Manaus - AM", "Instalação de internet e telefonia (teste)",
+     3500.00, 5.0, 175.00, 3325.00, "Emitida internamente"),
+]
+# Estoque de teste - quantidades FINAIS, ja descontadas as retiradas
+# e somada a ordem de Tinta recebida (ver comentarios acima).
+# Estoque baixo (quantidade <= minimo): Conector RJ45 e Disjuntor.
+ESTOQUE_EXEMPLO = [
+    ("Cimento", 15, "sacos", 33.00, 10),
+    ("Areia", 90, "m3", 8.50, 20),
+    ("Tijolo", 500, "un", 0.90, 200),
+    ("Cabo UTP", 8, "caixas", 320.00, 5),
+    ("Fibra optica", 3, "bobinas", 450.00, 2),
+    ("Conector RJ45", 2, "pacotes", 45.00, 5),
+    ("Tinta", 20, "latas", 55.00, 10),
+    ("Vergalhão", 40, "barras", 28.00, 15),
+    ("Eletroduto", 60, "un", 12.50, 20),
+    ("Disjuntor", 4, "un", 38.00, 10),
+]
+
+
+def conectar():
+    """Abre uma conexao com o banco e devolve linhas como dicionario."""
+    # Garante que a pasta do banco existe (na Render, /var/data é o
+    # disco persistente e já existe; localmente, é a pasta do app).
+    pasta_banco = os.path.dirname(BANCO)
+    if pasta_banco:
+        os.makedirs(pasta_banco, exist_ok=True)
+    conexao = sqlite3.connect(BANCO)
+    conexao.row_factory = sqlite3.Row
+    return conexao
+
+
+def criar_banco():
+    """Cria as tabelas e preenche com os dados de exemplo, so se estiver vazio."""
+    conexao = conectar()
+    try:
+        conexao.executescript("""
+            CREATE TABLE IF NOT EXISTS clientes (
+                id INTEGER PRIMARY KEY,
+                nome TEXT NOT NULL,
+                documento TEXT NOT NULL,
+                telefone TEXT NOT NULL,
+                endereco TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS obras (
+                id INTEGER PRIMARY KEY,
+                cliente TEXT NOT NULL,
+                nome TEXT NOT NULL,
+                valor REAL NOT NULL,
+                gasto REAL NOT NULL,
+                status TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS notas (
+                numero INTEGER PRIMARY KEY,
+                obra TEXT NOT NULL,
+                material TEXT NOT NULL,
+                quantidade TEXT NOT NULL,
+                valor REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS ordens_compra (
+                numero INTEGER PRIMARY KEY,
+                fornecedor TEXT NOT NULL,
+                material TEXT NOT NULL,
+                quantidade TEXT NOT NULL,
+                valor REAL NOT NULL,
+                status TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS retiradas (
+                id INTEGER PRIMARY KEY,
+                obra TEXT NOT NULL,
+                material TEXT NOT NULL,
+                quantidade INTEGER NOT NULL,
+                unidade TEXT NOT NULL,
+                custo_unitario REAL NOT NULL,
+                valor_total REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS materiais (
+                id INTEGER PRIMARY KEY,
+                material TEXT NOT NULL UNIQUE,
+                quantidade INTEGER NOT NULL,
+                unidade TEXT NOT NULL,
+                custo_medio REAL NOT NULL,
+                minimo INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS usuarios (
+                id INTEGER PRIMARY KEY,
+                nome TEXT NOT NULL,
+                usuario TEXT NOT NULL UNIQUE,
+                senha_hash TEXT NOT NULL,
+                is_admin INTEGER NOT NULL DEFAULT 0,
+                ativo INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS historico (
+                id INTEGER PRIMARY KEY,
+                data_hora TEXT NOT NULL,
+                usuario_nome TEXT NOT NULL,
+                acao TEXT NOT NULL,
+                detalhes TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS notas_fiscais (
+                numero INTEGER PRIMARY KEY,
+                data TEXT NOT NULL,
+                obra TEXT NOT NULL,
+                tomador_nome TEXT NOT NULL,
+                tomador_documento TEXT NOT NULL,
+                tomador_endereco TEXT NOT NULL,
+                descricao_servico TEXT NOT NULL,
+                valor_bruto REAL NOT NULL,
+                aliquota_iss REAL NOT NULL,
+                valor_iss REAL NOT NULL,
+                valor_liquido REAL NOT NULL,
+                status TEXT NOT NULL
+            );
+        """)
+        # Migracao leve: ordens antigas ganham as colunas data e obra (vazias).
+        for _coluna, _sql in (
+            ("data", "ALTER TABLE ordens_compra ADD COLUMN data TEXT NOT NULL DEFAULT ''"),
+            ("obra", "ALTER TABLE ordens_compra ADD COLUMN obra TEXT NOT NULL DEFAULT ''"),
+        ):
+            try:
+                conexao.execute(_sql)
+            except sqlite3.OperationalError:
+                pass
+        # Migracao leve: ordens ganham o tipo de compra; retiradas ganham
+        # status e o numero da nota gerada (legado, sem uso).
+        for _sql in (
+            "ALTER TABLE ordens_compra ADD COLUMN tipo TEXT NOT NULL DEFAULT 'material'",
+            "ALTER TABLE ordens_compra ADD COLUMN especificacao TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE retiradas ADD COLUMN status TEXT NOT NULL DEFAULT 'ativa'",
+            "ALTER TABLE retiradas ADD COLUMN nota_numero INTEGER",
+        ):
+            try:
+                conexao.execute(_sql)
+            except sqlite3.OperationalError:
+                pass
+        # Migracao do tipo simplificado: ordens antigas com tipo servicos /
+        # gasolina / alimentacao / estadia viram tipo "outros" com o tipo
+        # antigo guardado em especificacao. Idempotente: depois da
+        # primeira vez nao ha mais nenhum tipo antigo para migrar.
+        conexao.execute(
+            "UPDATE ordens_compra SET especificacao = tipo, tipo = 'outros' "
+            "WHERE tipo IN ('serviços', 'gasolina', 'alimentação', 'estadia')"
+        )
+        conexao.commit()
+        if conexao.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
+            conexao.execute(
+                "INSERT INTO usuarios (nome, usuario, senha_hash, is_admin, ativo) VALUES (?, ?, ?, 1, 1)",
+                ("Pedro Sena", "admin", generate_password_hash("admin123")),
+            )
+        if conexao.execute("SELECT COUNT(*) FROM clientes").fetchone()[0] == 0:
+            conexao.executemany(
+                "INSERT INTO clientes (nome, documento, telefone, endereco) VALUES (?, ?, ?, ?)",
+                CLIENTES_EXEMPLO,
+            )
+        if conexao.execute("SELECT COUNT(*) FROM obras").fetchone()[0] == 0:
+            conexao.executemany(
+                "INSERT INTO obras (id, cliente, nome, valor, gasto, status) VALUES (?, ?, ?, ?, ?, ?)",
+                OBRAS_EXEMPLO,
+            )
+        if conexao.execute("SELECT COUNT(*) FROM retiradas").fetchone()[0] == 0:
+            conexao.executemany(
+                "INSERT INTO retiradas (id, obra, material, quantidade, unidade, custo_unitario, valor_total, status, nota_numero) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                RETIRADAS_EXEMPLO,
+            )
+        if conexao.execute("SELECT COUNT(*) FROM ordens_compra").fetchone()[0] == 0:
+            conexao.executemany(
+                "INSERT INTO ordens_compra (numero, fornecedor, material, quantidade, valor, status, data, obra, tipo, especificacao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ORDENS_EXEMPLO,
+            )
+        if conexao.execute("SELECT COUNT(*) FROM notas_fiscais").fetchone()[0] == 0:
+            conexao.executemany(
+                """INSERT INTO notas_fiscais (numero, data, obra, tomador_nome, tomador_documento,
+                    tomador_endereco, descricao_servico, valor_bruto, aliquota_iss, valor_iss,
+                    valor_liquido, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                NFSE_EXEMPLO,
+            )
+        if conexao.execute("SELECT COUNT(*) FROM materiais").fetchone()[0] == 0:
+            conexao.executemany(
+                "INSERT INTO materiais (material, quantidade, unidade, custo_medio, minimo) VALUES (?, ?, ?, ?, ?)",
+                ESTOQUE_EXEMPLO,
+            )
+        conexao.commit()
+    finally:
+        conexao.close()
+
+
+# Cria o banco (se ainda nao existir) ao iniciar o sistema
+criar_banco()
+
+
+def listar_obras():
+    conexao = conectar()
+    try:
+        return [dict(linha) for linha in conexao.execute("SELECT * FROM obras ORDER BY id")]
+    finally:
+        conexao.close()
+
+
+def listar_ordens():
+    conexao = conectar()
+    try:
+        return [normalizar_ordem(linha) for linha in conexao.execute("SELECT * FROM ordens_compra ORDER BY numero")]
+    finally:
+        conexao.close()
+
+
+def listar_materiais():
+    conexao = conectar()
+    try:
+        return [dict(linha) for linha in conexao.execute("SELECT * FROM materiais ORDER BY material")]
+    finally:
+        conexao.close()
+
+
+def buscar_material(material_id):
+    conexao = conectar()
+    try:
+        linha = conexao.execute("SELECT * FROM materiais WHERE id = ?", (material_id,)).fetchone()
+        return dict(linha) if linha else None
+    finally:
+        conexao.close()
+
+
+def listar_retiradas():
+    conexao = conectar()
+    try:
+        return [dict(linha) for linha in conexao.execute("SELECT * FROM retiradas ORDER BY id DESC")]
+    finally:
+        conexao.close()
+
+
+def listar_notas_fiscais():
+    conexao = conectar()
+    try:
+        return [dict(linha) for linha in conexao.execute("SELECT * FROM notas_fiscais ORDER BY numero DESC")]
+    finally:
+        conexao.close()
+
+
+def buscar_nota_fiscal(numero):
+    conexao = conectar()
+    try:
+        linha = conexao.execute("SELECT * FROM notas_fiscais WHERE numero = ?", (numero,)).fetchone()
+        return dict(linha) if linha else None
+    finally:
+        conexao.close()
+
+
+def listar_clientes():
+    conexao = conectar()
+    try:
+        return [dict(linha) for linha in conexao.execute("SELECT * FROM clientes ORDER BY nome")]
+    finally:
+        conexao.close()
+
+
+def buscar_usuario(usuario):
+    conexao = conectar()
+    try:
+        linha = conexao.execute("SELECT * FROM usuarios WHERE usuario = ?", (usuario,)).fetchone()
+        return dict(linha) if linha else None
+    finally:
+        conexao.close()
+
+
+def listar_usuarios():
+    conexao = conectar()
+    try:
+        return [dict(linha) for linha in conexao.execute("SELECT * FROM usuarios ORDER BY nome")]
+    finally:
+        conexao.close()
+
+
+def registrar_historico(acao, detalhes=""):
+    """Grava uma entrada no historico com o nome do usuario logado.
+
+    Nunca pode quebrar a acao principal: se o registro falhar por
+    qualquer motivo, a acao continua normalmente.
+    """
+    try:
+        conexao = conectar()
+        try:
+            conexao.execute(
+                "INSERT INTO historico (data_hora, usuario_nome, acao, detalhes) VALUES (?, ?, ?, ?)",
+                (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                 session.get("nome") or "Sistema", acao, detalhes),
+            )
+            conexao.commit()
+        finally:
+            conexao.close()
+    except Exception:
+        pass
+
+
+def listar_historico(usuario_nome=None):
+    conexao = conectar()
+    try:
+        if usuario_nome:
+            linhas = conexao.execute(
+                "SELECT * FROM historico WHERE usuario_nome = ? ORDER BY id DESC",
+                (usuario_nome,),
+            ).fetchall()
+        else:
+            linhas = conexao.execute(
+                "SELECT * FROM historico ORDER BY id DESC").fetchall()
+        return [dict(linha) for linha in linhas]
+    finally:
+        conexao.close()
+
+
+def listar_nomes_historico():
+    conexao = conectar()
+    try:
+        linhas = conexao.execute(
+            "SELECT DISTINCT usuario_nome FROM historico ORDER BY usuario_nome").fetchall()
+        return [linha[0] for linha in linhas]
+    finally:
+        conexao.close()
+
+
+def obra_por_id(obra_id):
+    conexao = conectar()
+    try:
+        linha = conexao.execute("SELECT * FROM obras WHERE id = ?", (obra_id,)).fetchone()
+        return dict(linha) if linha else None
+    finally:
+        conexao.close()
+
+
+def financeiro_obra(obra):
+    """Gasto total de uma obra, calculado a partir dos registros do banco.
+
+    O campo gasto da obra ja inclui as retiradas (a retirada soma no gasto
+    na hora), por isso as retiradas aparecem no detalhamento so como
+    informativo e NAO sao somadas de novo. O gasto total soma, alem do
+    gasto base, as NFS-e da obra (valor bruto). A pagina Notas foi
+    removida do sistema: a saida de material para a obra e registrada
+    pela retirada, e nao existe mais nota de saida/entrega. Saldo =
+    valor da obra - gasto total.
+    """
+    nome = obra["nome"]
+    conexao = conectar()
+    try:
+        retiradas_total = conexao.execute(
+            "SELECT COALESCE(SUM(valor_total), 0) FROM retiradas WHERE obra = ? AND (status = 'ativa' OR status IS NULL)", (nome,)
+        ).fetchone()[0]
+        nfse_total = conexao.execute(
+            "SELECT COALESCE(SUM(valor_bruto), 0) FROM notas_fiscais WHERE obra = ?", (nome,)
+        ).fetchone()[0]
+    finally:
+        conexao.close()
+    gasto_total = obra["gasto"] + nfse_total
+    return {
+        "gasto_base": obra["gasto"],
+        "retiradas_total": retiradas_total,
+        "notas_total": 0.0,
+        "nfse_total": nfse_total,
+        "gasto_total": gasto_total,
+        "saldo": obra["valor"] - gasto_total,
+    }
+
+
+def obras_com_financeiro():
+    """Lista de obras, cada uma com o financeiro calculado."""
+    obras = listar_obras()
+    for obra in obras:
+        obra["financeiro"] = financeiro_obra(obra)
+    return obras
+
+
+def extrair_quantidade(texto):
+    """Extrai (quantidade, unidade) de um texto tipo '20 sacos' ou '100'.
+
+    Devolve (None, '') se nao houver numero no inicio.
+    """
+    if not texto:
+        return None, ""
+    partes = re.match(r"^\s*(\d+(?:[.,]\d+)?)\s*(.*)$", str(texto).strip())
+    if not partes:
+        return None, ""
+    return float(partes.group(1).replace(",", ".")), partes.group(2).strip()
+
+
+def login_obrigatorio(f):
+    @wraps(f)
+    def decorada(*args, **kwargs):
+        if "usuario" not in session:
+            return redirect(url_for("login"))
+        return f(*args, **kwargs)
+    return decorada
+
+
+def admin_obrigatorio(f):
+    @wraps(f)
+    def decorada(*args, **kwargs):
+        if "usuario" not in session:
+            return redirect(url_for("login"))
+        if not session.get("is_admin"):
+            return "Acesso restrito ao administrador.", 403
+        return f(*args, **kwargs)
+    return decorada
+
+def contexto():
+    return {"nome": session.get("nome"),
+            "is_admin": bool(session.get("is_admin")), "obras": listar_obras()}
+
+@app.route("/")
+def inicio():
+    if "usuario" in session:
+        return redirect(url_for("obras"))
+    return redirect(url_for("login"))
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    erro = None
+    if request.method == "POST":
+        usuario = request.form.get("usuario", "").strip()
+        senha = request.form.get("senha", "")
+        dados = buscar_usuario(usuario)
+        if dados and dados["ativo"] and check_password_hash(dados["senha_hash"], senha):
+            session["usuario"] = dados["usuario"]
+            session["usuario_id"] = dados["id"]
+            session["nome"] = dados["nome"]
+            session["is_admin"] = bool(dados["is_admin"])
+            registrar_historico("Login", f'Usuário {usuario} entrou no sistema.')
+            return redirect(url_for("obras"))
+        erro = "Usuário ou senha inválidos."
+    return render_template("login.html", erro=erro)
+
+@app.route("/logout")
+def logout():
+    registrar_historico("Logout", f'Usuário {session.get("nome") or session.get("usuario") or ""} saiu do sistema.')
+    session.clear()
+    return redirect(url_for("login"))
+
+@app.route("/usuarios", methods=["GET", "POST"])
+@admin_obrigatorio
+def usuarios():
+    erro = None
+    mensagem = None
+    if request.method == "POST":
+        acao = request.form.get("acao") or "criar"
+        conexao = conectar()
+        try:
+            if acao == "criar":
+                nome = (request.form.get("nome") or "").strip()
+                usuario = (request.form.get("usuario") or "").strip()
+                senha = request.form.get("senha") or ""
+                if not nome or not usuario or not senha:
+                    erro = "Preencha nome, usuario e senha."
+                elif len(senha) < 4:
+                    erro = "A senha tem que ter pelo menos 4 caracteres."
+                elif conexao.execute("SELECT id FROM usuarios WHERE usuario = ?", (usuario,)).fetchone():
+                    erro = f'Ja existe um usuario com o nome "{usuario}". Escolha outro usuario.'
+                else:
+                    conexao.execute(
+                        "INSERT INTO usuarios (nome, usuario, senha_hash, is_admin, ativo) VALUES (?, ?, ?, 0, 1)",
+                        (nome, usuario, generate_password_hash(senha)),
+                    )
+                    conexao.commit()
+                    registrar_historico("Criar usuário", f'Usuário "{usuario}" ({nome}) criado.')
+                    mensagem = f'Usuario "{usuario}" criado.'
+            elif acao == "trocar_senha":
+                # So o administrador troca senhas, na pagina Usuarios.
+                # Nao pede a senha atual do usuario: o admin define a
+                # senha nova e a confirma. A senha nunca vai para o
+                # historico, so o fato de que ela foi trocada.
+                try:
+                    usuario_id = int(request.form.get("usuario_id") or 0)
+                except ValueError:
+                    usuario_id = 0
+                senha_nova = request.form.get("senha_nova") or ""
+                senha_confirma = request.form.get("senha_confirma") or ""
+                alvo = conexao.execute(
+                    "SELECT nome, usuario FROM usuarios WHERE id = ?", (usuario_id,)).fetchone()
+                if not alvo:
+                    erro = "Usuario nao encontrado."
+                elif senha_nova != senha_confirma:
+                    erro = "A senha nova e a confirmacao nao sao iguais."
+                elif len(senha_nova) < 4:
+                    erro = "A senha nova tem que ter pelo menos 4 caracteres."
+                else:
+                    conexao.execute(
+                        "UPDATE usuarios SET senha_hash = ? WHERE id = ?",
+                        (generate_password_hash(senha_nova), usuario_id),
+                    )
+                    conexao.commit()
+                    registrar_historico(
+                        "Trocar senha",
+                        f'Senha do usuário "{alvo["usuario"]}" ({alvo["nome"]}) trocada pelo administrador.')
+                    mensagem = f'Senha do usuario "{alvo["usuario"]}" trocada.'
+            elif acao in ("desativar", "ativar"):
+                try:
+                    usuario_id = int(request.form.get("usuario_id") or 0)
+                except ValueError:
+                    usuario_id = 0
+                if usuario_id == session.get("usuario_id"):
+                    erro = "Voce nao pode desativar/ativar a sua propria conta."
+                else:
+                    alvo = conexao.execute(
+                        "SELECT nome, usuario FROM usuarios WHERE id = ?", (usuario_id,)).fetchone()
+                    alvo_txt = f'"{alvo["usuario"]}" ({alvo["nome"]})' if alvo else f'id {usuario_id}'
+                    conexao.execute(
+                        "UPDATE usuarios SET ativo = ? WHERE id = ?",
+                        (0 if acao == "desativar" else 1, usuario_id),
+                    )
+                    conexao.commit()
+                    if acao == "desativar":
+                        registrar_historico("Desativar usuário", f'Usuário {alvo_txt} desativado.')
+                    else:
+                        registrar_historico("Ativar usuário", f'Usuário {alvo_txt} ativado.')
+                    mensagem = "Usuario desativado." if acao == "desativar" else "Usuario ativado." 
+        finally:
+            conexao.close()
+    return render_template("usuarios.html", usuarios=listar_usuarios(),
+                           erro=erro, mensagem=mensagem, **contexto())
+
+
+@app.route("/obras")
+@login_obrigatorio
+def obras():
+    ctx = contexto()
+    ctx["obras"] = obras_com_financeiro()
+    return render_template("obras.html", **ctx)
+
+@app.route("/obras/<int:obra_id>")
+@login_obrigatorio
+def obra_detalhe(obra_id):
+    obra = obra_por_id(obra_id)
+    if not obra:
+        return "Obra nao encontrada.", 404
+    obra["financeiro"] = financeiro_obra(obra)
+    conexao = conectar()
+    try:
+        retiradas = [dict(l) for l in conexao.execute(
+            "SELECT * FROM retiradas WHERE obra = ? ORDER BY id DESC", (obra["nome"],)).fetchall()]
+        nfse = [dict(l) for l in conexao.execute(
+            "SELECT * FROM notas_fiscais WHERE obra = ? ORDER BY numero DESC", (obra["nome"],)).fetchall()]
+    finally:
+        conexao.close()
+    return render_template("obra_detalhe.html", obra=obra, retiradas=retiradas,
+                           nfse=nfse, **contexto())
+
+@app.route("/obras/nova", methods=["GET", "POST"])
+@login_obrigatorio
+def obra_nova():
+    erro = None
+    if request.method == "POST":
+        nome = (request.form.get("nome") or "").strip()
+        cliente = (request.form.get("cliente") or "").strip()
+        try:
+            valor = float(request.form.get("valor") or 0)
+        except ValueError:
+            valor = 0
+        status = request.form.get("status") or "Em andamento"
+        if not nome or not cliente:
+            erro = "Preencha o nome da obra e o cliente."
+        elif valor < 0:
+            erro = "O valor da obra nao pode ser negativo."
+        else:
+            conexao = conectar()
+            try:
+                conexao.execute(
+                    "INSERT INTO obras (cliente, nome, valor, gasto, status) VALUES (?, ?, ?, 0, ?)",
+                    (cliente, nome, valor, status),
+                )
+                conexao.commit()
+                registrar_historico("Criar obra", f'Obra "{nome}" criada para o cliente {cliente} (valor R$ {valor:.2f}).')
+            finally:
+                conexao.close()
+            return redirect(url_for("obras"))
+    return render_template("obra_nova.html", clientes=listar_clientes(),
+                           erro=erro, **contexto())
+
+@app.route("/clientes", methods=["GET", "POST"])
+@login_obrigatorio
+def clientes():
+    erro = None
+    if request.method == "POST":
+        nome = (request.form.get("nome") or "").strip()
+        if not nome:
+            erro = "Preencha o nome do cliente."
+        else:
+            conexao = conectar()
+            try:
+                conexao.execute(
+                    "INSERT INTO clientes (nome, documento, telefone, endereco) VALUES (?, ?, ?, ?)",
+                    (
+                        nome,
+                        (request.form.get("documento") or "").strip(),
+                        (request.form.get("telefone") or "").strip(),
+                        (request.form.get("endereco") or "").strip(),
+                    ),
+                )
+                conexao.commit()
+                registrar_historico("Criar cliente", f'Cliente "{nome}" cadastrado.')
+            finally:
+                conexao.close()
+            return redirect(url_for("clientes"))
+    return render_template("clientes.html", clientes=listar_clientes(),
+                           erro=erro, **contexto())
+
+@app.route("/ordem-compra/<int:numero>/aprovar", methods=["POST"])
+@admin_obrigatorio
+def ordem_aprovar(numero):
+    """Aprovacao do Financeiro (so o admin): uma ordem Pendente vira
+    Aprovada. So uma ordem aprovada pode ser recebida; sem aprovacao,
+    ela fica Pendente. Aprovar uma ordem ja aprovada ou recebida e
+    bloqueado."""
+    conexao = conectar()
+    try:
+        ordem = conexao.execute(
+            "SELECT * FROM ordens_compra WHERE numero = ?", (numero,)).fetchone()
+        if not ordem:
+            return redirect(url_for("ordem_compra", aviso="nao_encontrada"))
+        ordem = normalizar_ordem(ordem)
+        if ordem["status"] != "Pendente":
+            return redirect(url_for("ordem_compra", aviso="ja_aprovada"))
+        conexao.execute(
+            "UPDATE ordens_compra SET status = 'Aprovada' WHERE numero = ?", (numero,))
+        conexao.commit()
+        registrar_historico(
+            "Aprovar ordem de compra",
+            f'Ordem nº {numero} aprovada pelo Financeiro — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} (R$ {ordem["valor"]:.2f}, tipo {ordem["tipo_exibir"]}).')
+    finally:
+        conexao.close()
+    return redirect(url_for("ordem_compra", aviso="aprovada"))
+
+
+@app.route("/ordem-compra/<int:numero>/receber", methods=["POST"])
+@login_obrigatorio
+def ordem_receber(numero):
+    """Recebe uma ordem de compra Aprovada.
+
+    Se a ordem tem uma obra ligada, o material NAO vai para o estoque:
+    vai DIRETO para a obra — o valor total da ordem soma no gasto da
+    obra (como uma retirada faz) e nenhuma quantidade de material muda
+    no estoque. Se nao tem obra ligada, vale a regra antiga: so o tipo
+    "material" entra no estoque (soma a quantidade, cria o material se
+    nao existir, usando o preco unitario como custo de referencia);
+    "outros" (servicos, gasolina, alimentacao, estadia) so muda para
+    Recebida. Receber uma ordem ja recebida e bloqueado: nao soma nada
+    de novo.
+    """
+    conexao = conectar()
+    try:
+        ordem = conexao.execute(
+            "SELECT * FROM ordens_compra WHERE numero = ?", (numero,)).fetchone()
+        if not ordem:
+            return redirect(url_for("ordem_compra", aviso="nao_encontrada"))
+        ordem = dict(ordem)
+        if ordem["status"] == "Recebida":
+            return redirect(url_for("ordem_compra", aviso="ja_recebida"))
+        ordem = normalizar_ordem(ordem)
+        if ordem["status"] == "Pendente":
+            # So uma ordem aprovada pelo Financeiro pode ser recebida.
+            return redirect(url_for("ordem_compra", aviso="nao_aprovada"))
+        obra_nome = (ordem.get("obra") or "").strip()
+        if obra_nome:
+            # Vai direto para a obra: soma o valor total no gasto dela
+            # e NAO mexe no estoque, qualquer que seja o tipo.
+            obra = conexao.execute(
+                "SELECT * FROM obras WHERE nome = ?", (obra_nome,)).fetchone()
+            if not obra:
+                return redirect(url_for("ordem_compra", aviso="obra_nao_encontrada"))
+            conexao.execute(
+                "UPDATE obras SET gasto = gasto + ? WHERE nome = ?",
+                (ordem["valor"], obra_nome))
+            conexao.execute(
+                "UPDATE ordens_compra SET status = 'Recebida' WHERE numero = ?", (numero,))
+            conexao.commit()
+            registrar_historico(
+                "Receber ordem de compra",
+                f'Ordem nº {numero} recebida — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} foi direto para a obra {obra_nome} (R$ {ordem["valor"]:.2f} somados no gasto da obra, sem entrar no estoque).')
+            return redirect(url_for("ordem_compra", aviso="recebida_obra"))
+        tipo_ordem = ordem.get("tipo") or "material"
+        if tipo_ordem != "material":
+            # Gasolina, alimentacao, estadia e servicos sao despesas, nao
+            # estoque: a ordem so muda para Recebida, sem criar material.
+            conexao.execute(
+                "UPDATE ordens_compra SET status = 'Recebida' WHERE numero = ?", (numero,))
+            conexao.commit()
+            registrar_historico(
+                "Receber ordem de compra",
+                f'Ordem nº {numero} recebida — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} (R$ {ordem["valor"]:.2f}, tipo {tipo_ordem}). Nao entrou no estoque porque nao e material.')
+            return redirect(url_for("ordem_compra", aviso="recebida_sem_estoque"))
+        quantidade, unidade = extrair_quantidade(ordem["quantidade"])
+        if quantidade is None or quantidade <= 0:
+            return redirect(url_for("ordem_compra", aviso="quantidade_invalida"))
+        preco_unitario = ordem["valor"] / quantidade
+        material = conexao.execute(
+            "SELECT * FROM materiais WHERE material = ?", (ordem["material"],)).fetchone()
+        if material:
+            material = dict(material)
+            nova_quantidade = material["quantidade"] + quantidade
+            # Custo medio ponderado: o que ja tinha no estoque + o que chegou
+            novo_custo = ((material["quantidade"] * material["custo_medio"]) + ordem["valor"]) / nova_quantidade
+            conexao.execute(
+                "UPDATE materiais SET quantidade = ?, custo_medio = ? WHERE material = ?",
+                (nova_quantidade, round(novo_custo, 2), ordem["material"]),
+            )
+        else:
+            conexao.execute(
+                "INSERT INTO materiais (material, quantidade, unidade, custo_medio, minimo) VALUES (?, ?, ?, ?, 0)",
+                (ordem["material"], quantidade, unidade or "un", round(preco_unitario, 2)),
+            )
+        conexao.execute(
+            "UPDATE ordens_compra SET status = 'Recebida' WHERE numero = ?", (numero,))
+        conexao.commit()
+        registrar_historico(
+            "Receber ordem de compra",
+            f'Ordem nº {numero} recebida — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} entrou no estoque (R$ {ordem["valor"]:.2f}).')
+    finally:
+        conexao.close()
+    return redirect(url_for("ordem_compra", aviso="recebida"))
+
+
+@app.route("/ordem-compra", methods=["GET", "POST"])
+@login_obrigatorio
+def ordem_compra():
+    erro = None
+    if request.method == "POST":
+        # Passo 1: mostra a tela de confirmacao; nada e criado ainda.
+        # So UM campo de item por vez: se o tipo e "material", o item
+        # e o campo "Material"; se e "outros", o item e a descricao do
+        # que vai ser comprado (o campo "Material" nao aparece).
+        tipo_form = request.form.get("tipo") or "material"
+        if tipo_form == "outros":
+            item_form = (request.form.get("descricao") or "").strip()
+        else:
+            item_form = (request.form.get("material") or "").strip()
+        dados = {
+            "fornecedor": (request.form.get("fornecedor") or "").strip(),
+            "material": item_form,
+            "quantidade": (request.form.get("quantidade") or "").strip(),
+            "obra": (request.form.get("obra") or "").strip(),
+            "tipo": tipo_form,
+            "especificacao": (request.form.get("especificacao") or "").strip(),
+        }
+        try:
+            dados["valor"] = float(request.form.get("valor") or 0)
+        except ValueError:
+            dados["valor"] = 0
+        if not dados["fornecedor"] or not dados["material"] or not dados["quantidade"]:
+            erro = "Preencha fornecedor, o item e a quantidade."
+        elif dados["valor"] <= 0:
+            erro = "O valor da ordem tem que ser maior que zero."
+        elif dados["tipo"] not in TIPOS_COMPRA:
+            erro = "Tipo de compra invalido."
+        elif dados["tipo"] == "outros" and dados["especificacao"] not in ESPECIFICACOES_OUTROS:
+            erro = "Escolha o tipo da compra: serviços, gasolina, alimentação, estadia ou outro."
+        else:
+            if dados["tipo"] == "material":
+                dados["especificacao"] = ""
+            dados["tipo_exibir"] = (
+                f'Outros ({dados["especificacao"]})' if dados["tipo"] == "outros" else "Material")
+            return render_template("ordem_compra_confirmar.html", dados=dados, **contexto())
+    return render_template("ordem_compra.html", ordens=listar_ordens(), tipos=TIPOS_COMPRA,
+                           especificacoes=ESPECIFICACOES_OUTROS,
+                           erro=erro, aviso=request.args.get("aviso"), **contexto())
+
+
+@app.route("/ordem-compra/confirmar", methods=["POST"])
+@login_obrigatorio
+def ordem_compra_confirmar():
+    """Passo 2: cria a ordem de compra depois da confirmacao."""
+    fornecedor = (request.form.get("fornecedor") or "").strip()
+    tipo_oc = request.form.get("tipo") or "material"
+    # O item vem de um unico campo: "Material" quando o tipo e
+    # material, a descricao do que vai ser comprado quando e outros.
+    if tipo_oc == "outros":
+        material_oc = (request.form.get("descricao") or request.form.get("material") or "").strip()
+    else:
+        material_oc = (request.form.get("material") or "").strip()
+    quantidade_oc = (request.form.get("quantidade") or "").strip()
+    obra_nome = (request.form.get("obra") or "").strip()
+    especificacao_oc = (request.form.get("especificacao") or "").strip()
+    try:
+        valor_oc = float(request.form.get("valor") or 0)
+    except ValueError:
+        valor_oc = 0
+    if tipo_oc == "material":
+        especificacao_oc = ""
+    if (not fornecedor or not material_oc or not quantidade_oc or valor_oc <= 0
+            or tipo_oc not in TIPOS_COMPRA
+            or (tipo_oc == "outros" and especificacao_oc not in ESPECIFICACOES_OUTROS)):
+        return redirect(url_for("ordem_compra"))
+    conexao = conectar()
+    try:
+        cursor = conexao.execute(
+            "INSERT INTO ordens_compra (fornecedor, material, quantidade, valor, status, data, obra, tipo, especificacao) VALUES (?, ?, ?, ?, 'Pendente', ?, ?, ?, ?)",
+            (fornecedor, material_oc, quantidade_oc, valor_oc,
+             date.today().isoformat(), obra_nome, tipo_oc, especificacao_oc),
+        )
+        numero_oc = cursor.lastrowid
+        conexao.commit()
+        tipo_txt = "Material" if tipo_oc == "material" else "Outros"
+        registrar_historico(
+            "Criar ordem de compra",
+            f'Ordem nº {numero_oc} criada e confirmada — {material_oc} ({quantidade_oc}) de {fornecedor} (R$ {valor_oc:.2f}, tipo {tipo_txt}).')
+    finally:
+        conexao.close()
+    return redirect(url_for("ordem_compra"))
+
+
+@app.route("/ordem-compra/exportar-excel")
+@login_obrigatorio
+def ordem_compra_excel():
+    """Baixa uma planilha Excel com TODAS as ordens de compra e os totais gastos."""
+    ordens = listar_ordens()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ordens de Compra"
+    ws.append(["Número", "Data", "Fornecedor", "Material", "Tipo", "Especificação",
+               "Quantidade", "Unidade", "Preço unitário (R$)", "Valor total (R$)",
+               "Status", "Obra"])
+    total_geral = 0.0
+    total_pendente = 0.0
+    total_aprovada = 0.0
+    total_recebida = 0.0
+    for o in ordens:
+        quantidade, unidade = extrair_quantidade(o["quantidade"])
+        preco_unitario = round(o["valor"] / quantidade, 2) if quantidade else 0.0
+        ws.append([
+            o["numero"],
+            o.get("data") or "",
+            o["fornecedor"],
+            o["material"],
+            o.get("tipo") or "material",
+            o.get("especificacao") or "",
+            quantidade if quantidade is not None else "",
+            unidade or "",
+            preco_unitario,
+            o["valor"],
+            o["status"],
+            o.get("obra") or "",
+        ])
+        total_geral += o["valor"]
+        if o["status"] == "Pendente":
+            total_pendente += o["valor"]
+        elif o["status"] == "Aprovada":
+            total_aprovada += o["valor"]
+        elif o["status"] == "Recebida":
+            total_recebida += o["valor"]
+    ws.append([])
+    ws.append(["TOTAL GERAL", "", "", "", "", "", "", "", "", round(total_geral, 2), "", ""])
+    ws.append(["Total Pendente", "", "", "", "", "", "", "", "", round(total_pendente, 2), "", ""])
+    ws.append(["Total Aprovada", "", "", "", "", "", "", "", "", round(total_aprovada, 2), "", ""])
+    ws.append(["Total Recebida", "", "", "", "", "", "", "", "", round(total_recebida, 2), "", ""])
+    larguras = [10, 12, 22, 22, 12, 14, 12, 10, 18, 16, 12, 24]
+    for i, largura in enumerate(larguras, start=1):
+        ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = largura
+    registrar_historico("Exportar Excel",
+                        f"Planilha de ordens de compra baixada ({len(ordens)} ordens, total R$ {total_geral:.2f}).")
+    arquivo = io.BytesIO()
+    wb.save(arquivo)
+    arquivo.seek(0)
+    return send_file(
+        arquivo,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name="ordens_compra.xlsx",
+    )
+
+
+@app.route("/retirada", methods=["GET", "POST"])
+@login_obrigatorio
+def retirada():
+    erro = None
+    if request.method == "POST":
+        # Passo 1: valida e mostra a tela de confirmacao. Nada muda no
+        # estoque nem no gasto aqui — so no passo 2 (Confirmar).
+        obra_nome = request.form.get("obra")
+        material_nome = request.form.get("material")
+        try:
+            quantidade = int(request.form.get("quantidade") or 0)
+        except ValueError:
+            quantidade = 0
+        conexao = conectar()
+        try:
+            material = conexao.execute("SELECT * FROM materiais WHERE material = ?", (material_nome,)).fetchone()
+            obra = conexao.execute("SELECT * FROM obras WHERE nome = ?", (obra_nome,)).fetchone()
+            if quantidade <= 0:
+                erro = "Quantidade tem que ser maior que zero."
+            elif not material or not obra:
+                erro = "Escolha uma obra e um material validos."
+            elif quantidade > material["quantidade"]:
+                erro = f"Nao tem estoque suficiente: so ha {material['quantidade']} {material['unidade']} de {material['material']}."
+            else:
+                dados = {
+                    "obra": obra_nome,
+                    "material": material_nome,
+                    "quantidade": quantidade,
+                    "unidade": material["unidade"],
+                    "custo_unitario": material["custo_medio"],
+                    "valor_total": quantidade * material["custo_medio"],
+                    "estoque_atual": material["quantidade"],
+                }
+                return render_template("retirada_confirmar.html", dados=dados, **contexto())
+        finally:
+            conexao.close()
+    return render_template("retirada.html", retiradas=listar_retiradas(), materiais=listar_materiais(),
+                           erro=erro, aviso=request.args.get("aviso"), **contexto())
+
+
+@app.route("/retirada/confirmar", methods=["POST"])
+@login_obrigatorio
+def retirada_confirmar():
+    """Passo 2: executa a retirada depois da confirmacao."""
+    obra_nome = request.form.get("obra")
+    material_nome = request.form.get("material")
+    try:
+        quantidade = int(request.form.get("quantidade") or 0)
+    except ValueError:
+        quantidade = 0
+    conexao = conectar()
+    try:
+        material = conexao.execute("SELECT * FROM materiais WHERE material = ?", (material_nome,)).fetchone()
+        obra = conexao.execute("SELECT * FROM obras WHERE nome = ?", (obra_nome,)).fetchone()
+        if quantidade <= 0 or not material or not obra or quantidade > material["quantidade"]:
+            return redirect(url_for("retirada"))
+        valor_total = quantidade * material["custo_medio"]
+        conexao.execute("UPDATE materiais SET quantidade = quantidade - ? WHERE material = ?",
+                        (quantidade, material_nome))
+        conexao.execute("UPDATE obras SET gasto = gasto + ? WHERE nome = ?", (valor_total, obra_nome))
+        conexao.execute(
+            "INSERT INTO retiradas (obra, material, quantidade, unidade, custo_unitario, valor_total, status) VALUES (?, ?, ?, ?, ?, ?, 'ativa')",
+            (obra_nome, material_nome, quantidade, material["unidade"], material["custo_medio"], valor_total),
+        )
+        conexao.commit()
+        registrar_historico(
+            "Retirada para obra",
+            f'Retirada confirmada: {quantidade} {material["unidade"]} de {material_nome} retirados para a obra {obra_nome} (R$ {valor_total:.2f}).')
+    finally:
+        conexao.close()
+    return redirect(url_for("retirada"))
+
+
+@app.route("/retirada/<int:retirada_id>/estornar", methods=["POST"])
+@login_obrigatorio
+def retirada_estornar(retirada_id):
+    """Desfaz uma retirada: o material volta para o estoque e o valor
+    sai do gasto da obra. Um segundo estorno da mesma retirada e bloqueado."""
+    conexao = conectar()
+    try:
+        retirada = conexao.execute("SELECT * FROM retiradas WHERE id = ?", (retirada_id,)).fetchone()
+        if not retirada:
+            return redirect(url_for("retirada", aviso="nao_encontrada"))
+        retirada = dict(retirada)
+        if (retirada.get("status") or "ativa") == "estornada":
+            return redirect(url_for("retirada", aviso="ja_estornada"))
+        # Devolve o material ao estoque.
+        conexao.execute("UPDATE materiais SET quantidade = quantidade + ? WHERE material = ?",
+                        (retirada["quantidade"], retirada["material"]))
+        # Tira o valor do gasto da obra (sem deixar o gasto negativo).
+        conexao.execute(
+            "UPDATE obras SET gasto = CASE WHEN gasto - ? < 0 THEN 0 ELSE gasto - ? END WHERE nome = ?",
+            (retirada["valor_total"], retirada["valor_total"], retirada["obra"]))
+        conexao.execute("UPDATE retiradas SET status = 'estornada' WHERE id = ?", (retirada_id,))
+        conexao.commit()
+        registrar_historico(
+            "Estorno de retirada",
+            f'Estorno da retirada nº {retirada_id}: {retirada["quantidade"]} {retirada["unidade"]} de {retirada["material"]} devolvidos ao estoque, R$ {retirada["valor_total"]:.2f} retirados do gasto da obra {retirada["obra"]}.')
+    finally:
+        conexao.close()
+    return redirect(url_for("retirada", aviso="estornada"))
+
+
+@app.route("/nota-fiscal", methods=["GET", "POST"])
+@login_obrigatorio
+def nota_fiscal():
+    erro = None
+    if request.method == "POST":
+        try:
+            valor_bruto = float(request.form.get("valor_bruto") or 0)
+        except ValueError:
+            valor_bruto = 0
+        try:
+            aliquota = float(request.form.get("aliquota_iss") or ALIQUOTA_ISS_PADRAO)
+        except ValueError:
+            aliquota = ALIQUOTA_ISS_PADRAO
+        status = request.form.get("status") or "Rascunho"
+        if status not in ("Rascunho", "Emitida internamente"):
+            status = "Rascunho"
+        if valor_bruto <= 0:
+            erro = "O valor bruto tem que ser maior que zero."
+        elif not (0 <= aliquota <= 100):
+            erro = "A aliquota de ISS tem que estar entre 0 e 100%."
+        elif not request.form.get("tomador_nome") or not request.form.get("descricao_servico"):
+            erro = "Preencha o tomador e a descricao do servico."
+        else:
+            valor_iss = round(valor_bruto * aliquota / 100, 2)
+            valor_liquido = round(valor_bruto - valor_iss, 2)
+            conexao = conectar()
+            try:
+                cursor_nfse = conexao.execute(
+                    """INSERT INTO notas_fiscais
+                       (data, obra, tomador_nome, tomador_documento, tomador_endereco,
+                        descricao_servico, valor_bruto, aliquota_iss, valor_iss,
+                        valor_liquido, status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        date.today().isoformat(),
+                        request.form.get("obra"),
+                        request.form.get("tomador_nome").strip(),
+                        (request.form.get("tomador_documento") or "").strip(),
+                        (request.form.get("tomador_endereco") or "").strip(),
+                        request.form.get("descricao_servico").strip(),
+                        valor_bruto, aliquota, valor_iss, valor_liquido, status,
+                    ),
+                )
+                numero_nfse = cursor_nfse.lastrowid
+                conexao.commit()
+            finally:
+                conexao.close()
+            registrar_historico(
+                "Emitir NFS-e",
+                f'NFS-e nº interno {numero_nfse} — {request.form.get("descricao_servico").strip()} para {request.form.get("tomador_nome").strip()} na obra {request.form.get("obra")} (bruto R$ {valor_bruto:.2f}, líquido R$ {valor_liquido:.2f}).')
+            return redirect(url_for("nota_fiscal"))
+    return render_template("nota_fiscal.html", notas_fiscais=listar_notas_fiscais(),
+                           emitente_nome=EMITENTE_NOME, emitente_cnpj=EMITENTE_CNPJ,
+                           emitente_cidade=EMITENTE_CIDADE,
+                           aliquota_padrao=ALIQUOTA_ISS_PADRAO,
+                           erro=erro, **contexto())
+
+
+@app.route("/nota-fiscal/<int:numero>")
+@login_obrigatorio
+def nota_fiscal_imprimir(numero):
+    nota = buscar_nota_fiscal(numero)
+    if not nota:
+        return "Nota fiscal nao encontrada.", 404
+    return render_template("nota_fiscal_imprimir.html", nota=nota,
+                           emitente_nome=EMITENTE_NOME, emitente_cnpj=EMITENTE_CNPJ,
+                           emitente_cidade=EMITENTE_CIDADE, **contexto())
+
+
+def faturamento_dados():
+    """Faturamento calculado so a partir das NFS-e (tabela notas_fiscais).
+
+    A saida de material para a obra e registrada pela retirada e NAO e
+    receita, por isso nao entra aqui.
+    """
+    notas = listar_notas_fiscais()
+    total_bruto = sum(n["valor_bruto"] for n in notas)
+    total_iss = sum(n["valor_iss"] for n in notas)
+    total_liquido = sum(n["valor_liquido"] for n in notas)
+    por_obra = {}
+    for n in notas:
+        item = por_obra.setdefault(n["obra"], {"obra": n["obra"], "bruto": 0.0,
+                                               "iss": 0.0, "liquido": 0.0, "quantidade": 0})
+        item["bruto"] += n["valor_bruto"]
+        item["iss"] += n["valor_iss"]
+        item["liquido"] += n["valor_liquido"]
+        item["quantidade"] += 1
+    por_mes = {}
+    for n in notas:
+        mes = (n["data"] or "")[:7]  # "YYYY-MM"
+        item = por_mes.setdefault(mes, {"mes": mes, "bruto": 0.0,
+                                        "iss": 0.0, "liquido": 0.0, "quantidade": 0})
+        item["bruto"] += n["valor_bruto"]
+        item["iss"] += n["valor_iss"]
+        item["liquido"] += n["valor_liquido"]
+        item["quantidade"] += 1
+    for item in por_mes.values():
+        ano, mes_num = item["mes"].split("-") if "-" in item["mes"] else ("", "")
+        item["mes_label"] = f"{mes_num}/{ano}" if ano and mes_num else (item["mes"] or "Sem data")
+    return {
+        "total_bruto": total_bruto,
+        "total_iss": total_iss,
+        "total_liquido": total_liquido,
+        "quantidade": len(notas),
+        "por_obra": sorted(por_obra.values(), key=lambda i: i["bruto"], reverse=True),
+        "por_mes": sorted(por_mes.values(), key=lambda i: i["mes"], reverse=True),
+        "notas": notas,
+    }
+
+
+@app.route("/faturamento")
+@login_obrigatorio
+def faturamento():
+    return render_template("faturamento.html", **faturamento_dados(), **contexto())
+
+
+@app.route("/historico")
+@login_obrigatorio
+def historico():
+    filtro = (request.args.get("usuario") or "").strip()
+    registros = listar_historico(filtro if filtro else None)
+    return render_template("historico.html", registros=registros,
+                           filtro=filtro, nomes=listar_nomes_historico(), **contexto())
+
+
+@app.route("/consulta-estoque")
+@login_obrigatorio
+def consulta_estoque():
+    busca = (request.args.get("busca") or "").strip().lower()
+    somente_baixo = request.args.get("somente_baixo") == "1"
+    conexao = conectar()
+    try:
+        if busca:
+            linhas = conexao.execute(
+                "SELECT * FROM materiais WHERE lower(material) LIKE ? ORDER BY material",
+                ("%" + busca + "%",),
+            ).fetchall()
+        else:
+            linhas = conexao.execute("SELECT * FROM materiais ORDER BY material").fetchall()
+    finally:
+        conexao.close()
+    itens = []
+    for linha in linhas:
+        item = dict(linha)
+        item["baixo"] = item["quantidade"] <= item["minimo"]
+        if somente_baixo and not item["baixo"]:
+            continue
+        item["valor_total"] = item["quantidade"] * item["custo_medio"]
+        itens.append(item)
+    total = sum(i["valor_total"] for i in itens)
+    return render_template("consulta_estoque.html", itens=itens, busca=request.args.get("busca") or "",
+                           somente_baixo=somente_baixo, total=total,
+                           erro=request.args.get("erro"), mensagem=request.args.get("mensagem"),
+                           materiais=listar_materiais(), **contexto())
+
+
+@app.route("/materiais")
+@login_obrigatorio
+def materiais():
+    # O cadastro e a entrada de materiais ficam na Consulta Estoque.
+    return redirect(url_for("consulta_estoque"))
+
+
+@app.route("/materiais/entrada", methods=["POST"])
+@login_obrigatorio
+def material_entrada():
+    """Passo 1 da entrada manual: valida e mostra a tela de
+    confirmacao com o novo total e o novo custo medio. Nada muda
+    no estoque aqui — so no passo 2 (Confirmar)."""
+    try:
+        material_id = int(request.form.get("material_id") or 0)
+    except ValueError:
+        material_id = 0
+    try:
+        quantidade = int(request.form.get("quantidade") or 0)
+    except ValueError:
+        quantidade = 0
+    try:
+        custo_unitario = float((request.form.get("custo_unitario") or "0").replace(",", "."))
+    except ValueError:
+        custo_unitario = -1
+    motivo = (request.form.get("motivo") or "").strip()
+    material = buscar_material(material_id) if material_id else None
+    if not material:
+        return redirect(url_for("consulta_estoque", erro="Escolha um material válido para dar entrada."))
+    if quantidade <= 0:
+        return redirect(url_for("consulta_estoque", erro="A quantidade da entrada tem que ser maior que zero."))
+    if custo_unitario < 0:
+        return redirect(url_for("consulta_estoque", erro="O custo unitário da entrada não pode ser negativo."))
+    estoque_atual = material["quantidade"]
+    custo_atual = material["custo_medio"]
+    nova_quantidade = estoque_atual + quantidade
+    # Custo medio ponderado, mesma formula do recebimento da ordem de
+    # compra: o que ja tinha no estoque + o que esta entrando.
+    if nova_quantidade > 0:
+        novo_custo = round(((estoque_atual * custo_atual) + (quantidade * custo_unitario)) / nova_quantidade, 2)
+    else:
+        novo_custo = round(custo_unitario, 2)
+    dados = {
+        "material_id": material["id"],
+        "material": material["material"],
+        "unidade": material["unidade"],
+        "quantidade": quantidade,
+        "custo_unitario": custo_unitario,
+        "motivo": motivo,
+        "estoque_atual": estoque_atual,
+        "custo_atual": custo_atual,
+        "nova_quantidade": nova_quantidade,
+        "novo_custo_medio": novo_custo,
+        "valor_total_entrada": round(quantidade * custo_unitario, 2),
+    }
+    return render_template("entrada_estoque_confirmar.html", dados=dados, **contexto())
+
+
+@app.route("/materiais/entrada/confirmar", methods=["POST"])
+@login_obrigatorio
+def material_entrada_confirmar():
+    """Passo 2 da entrada manual: soma a quantidade no estoque e
+    recalcula o custo medio (media ponderada)."""
+    try:
+        material_id = int(request.form.get("material_id") or 0)
+    except ValueError:
+        material_id = 0
+    try:
+        quantidade = int(request.form.get("quantidade") or 0)
+    except ValueError:
+        quantidade = 0
+    try:
+        custo_unitario = float((request.form.get("custo_unitario") or "0").replace(",", "."))
+    except ValueError:
+        custo_unitario = -1
+    motivo = (request.form.get("motivo") or "").strip()
+    material = buscar_material(material_id) if material_id else None
+    if not material or quantidade <= 0 or custo_unitario < 0:
+        return redirect(url_for("consulta_estoque"))
+    estoque_atual = material["quantidade"]
+    nova_quantidade = estoque_atual + quantidade
+    novo_custo = round(((estoque_atual * material["custo_medio"]) + (quantidade * custo_unitario)) / nova_quantidade, 2) if nova_quantidade > 0 else round(custo_unitario, 2)
+    conexao = conectar()
+    try:
+        conexao.execute(
+            "UPDATE materiais SET quantidade = ?, custo_medio = ? WHERE id = ?",
+            (nova_quantidade, novo_custo, material_id),
+        )
+        conexao.commit()
+    finally:
+        conexao.close()
+    registrar_historico(
+        "Entrada manual no estoque",
+        f'Entrada de {quantidade} {material["unidade"]} de {material["material"]} a R$ {custo_unitario:.2f} cada'
+        + (f' ({motivo})' if motivo else '')
+        + f' — estoque {estoque_atual} → {nova_quantidade} {material["unidade"]}, custo médio R$ {material["custo_medio"]:.2f} → R$ {novo_custo:.2f}.')
+    return redirect(url_for("consulta_estoque", mensagem=f'Entrada feita: {quantidade} {material["unidade"]} de {material["material"]} no estoque.'))
+
+
+@app.route("/materiais/<int:material_id>/minimo", methods=["POST"])
+@login_obrigatorio
+def material_minimo(material_id):
+    """Edita a quantidade minima de um material (alerta de estoque baixo)."""
+    try:
+        minimo = int(request.form.get("minimo") or 0)
+    except ValueError:
+        minimo = -1
+    material = buscar_material(material_id)
+    if not material:
+        return redirect(url_for("consulta_estoque", erro="Material não encontrado."))
+    if minimo < 0:
+        return redirect(url_for("consulta_estoque", erro="O mínimo não pode ser negativo."))
+    conexao = conectar()
+    try:
+        conexao.execute("UPDATE materiais SET minimo = ? WHERE id = ?", (minimo, material_id))
+        conexao.commit()
+    finally:
+        conexao.close()
+    registrar_historico(
+        "Editar estoque mínimo",
+        f'Mínimo de {material["material"]} alterado de {material["minimo"]} para {minimo}.')
+    return redirect(url_for("consulta_estoque", mensagem=f'Mínimo de {material["material"]} atualizado para {minimo}.'))
+
+
+if __name__ == "__main__":
+    # Execução local (python app.py). Na Render o servidor é o
+    # gunicorn (ver Procfile/render.yaml), não este bloco.
+    # A porta vem da variável PORT (a Render define uma); sem ela,
+    # vale 5000. O debug só fica ligado fora da Render.
+    porta = int(os.environ.get("PORT", 5000))
+    depurar = os.environ.get("RENDER") is None
+    app.run(host="0.0.0.0", port=porta, debug=depurar)

@@ -1,0 +1,3 @@
+# Banco de dados SQLite, criado na primeira vez que o app.py roda
+nk_servicos.db
+__pycache__/

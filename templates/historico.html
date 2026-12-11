@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Histórico - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico" class="ativo">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Histórico</h1>
+      <p style="margin-bottom: 15px;">Tudo o que foi feito no sistema, com o nome de quem fez e a data e hora. Os registros mais recentes aparecem primeiro.</p>
+      <div class="painel" style="margin-bottom: 20px;">
+        <form method="get" action="/historico" class="filtro" style="flex-wrap: wrap;">
+          <select name="usuario">
+            <option value="">Todos os usuários</option>
+            {% for n in nomes %}<option value="{{ n }}" {% if filtro == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+          </select>
+          <button type="submit">Filtrar</button>
+          {% if filtro %}<a href="/historico" style="font-size: 14px;">Limpar filtro</a>{% endif %}
+        </form>
+      </div>
+      <div class="painel">
+        <table>
+          <tr><th>Data e hora</th><th>Usuário</th><th>Ação</th><th>Detalhes</th></tr>
+          {% for r in registros %}
+          <tr><td>{{ r.data_hora }}</td><td>{{ r.usuario_nome }}</td><td>{{ r.acao }}</td><td>{{ r.detalhes }}</td></tr>
+          {% else %}
+          <tr><td colspan="4">Nenhum registro ainda. O histórico começa a encher a partir das ações feitas nesta versão.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

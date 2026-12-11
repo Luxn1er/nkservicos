@@ -1,0 +1,21 @@
+# Blueprint da Render: cria o serviço web da NK Serviços com
+# disco persistente para o banco SQLite.
+# Na Render: New > Blueprint > conecte o repositório com este arquivo.
+services:
+  - type: web
+    name: nk-servicos
+    env: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
+    envVars:
+      - key: DATABASE_PATH
+        value: /var/data/nk_servicos.db
+      # Defina SECRET_KEY com um valor secreto qualquer nas
+      # configurações do serviço (Environment), sem commitar no código.
+      - key: SECRET_KEY
+        generateValue: true
+    disk:
+      name: nk-servicos-dados
+      mountPath: /var/data
+      sizeGB: 1

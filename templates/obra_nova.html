@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cadastrar Obra - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <a href="/obras/nova" class="ativo">Cadastro</a>
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Cadastrar nova obra</h1>
+      <p style="margin-bottom: 15px;">A obra nasce de um cliente já cadastrado. Se o cliente ainda não existe, cadastre primeiro em <a href="/clientes" style="color: #2f6fb2;">Clientes</a>.</p>
+      {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+      <div class="painel">
+        <form method="post" action="/obras/nova" class="filtro" style="flex-wrap: wrap; flex-direction: column; align-items: flex-start;">
+          <label>Cliente</label>
+          <select name="cliente" required style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
+            <option value="">Escolha o cliente</option>
+            {% for c in clientes %}
+            <option value="{{ c.nome }}">{{ c.nome }}</option>
+            {% endfor %}
+          </select>
+          <label style="margin-top: 10px;">Nome da obra</label>
+          <input type="text" name="nome" placeholder="Ex.: Obra Residencial Centro" required style="min-width: 300px;">
+          <label style="margin-top: 10px;">Valor da obra (R$)</label>
+          <input type="number" step="0.01" min="0" name="valor" placeholder="0,00" required style="min-width: 300px;">
+          <label style="margin-top: 10px;">Status</label>
+          <select name="status" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
+            <option>Em andamento</option>
+            <option>Concluída</option>
+            <option>Pausada</option>
+          </select>
+          <button type="submit" style="margin-top: 15px;">Cadastrar obra</button>
+        </form>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

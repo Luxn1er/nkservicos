@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <div class="login-pagina">
+    <form class="login-caixa" method="post" action="/login">
+      <div class="logo-login"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+      <h1>NK Serviços</h1>
+      {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
+      <label for="usuario">Usuário</label>
+      <input type="text" id="usuario" name="usuario" required>
+      <label for="senha">Senha</label>
+      <input type="password" id="senha" name="senha" required>
+      <button type="submit">Entrar</button>
+      <p style="font-size: 12px; color: #888; margin-top: 15px; text-align: center;">
+        Teste: admin / admin123
+      </p>
+    </form>
+  </div>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consulta Estoque - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque" class="ativo">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Consulta Estoque</h1>
+      <p style="margin-bottom: 15px;">Dados de exemplo &mdash; troque pelos materiais reais da NK Servi&ccedil;os. Valor total do estoque em tela: <b>R$ {{ "%.2f"|format(total) }}</b></p>
+      {% if erro %}
+      <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>{{ erro }}</b></div>
+      {% endif %}
+      {% if mensagem %}
+      <div class="painel" style="margin-bottom: 20px;">{{ mensagem }}</div>
+      {% endif %}
+      <div class="painel" style="margin-bottom: 20px;">
+        <form method="get" action="/consulta-estoque" class="filtro" style="flex-wrap: wrap;">
+          <input type="text" name="busca" placeholder="Buscar material..." value="{{ busca }}">
+          <label style="font-size: 14px;"><input type="checkbox" name="somente_baixo" value="1" {% if somente_baixo %}checked{% endif %}> S&oacute; estoque baixo</label>
+          <button type="submit">Filtrar</button>
+          <a href="/consulta-estoque" style="font-size: 14px;">Limpar</a>
+        </form>
+      </div>
+      <div class="painel" style="margin-bottom: 20px;">
+        <h2>Dar entrada no estoque</h2>
+        <form method="post" action="/materiais/entrada" class="filtro" style="flex-wrap: wrap;">
+          <select name="material_id" required>
+            <option value="">Escolha o material</option>
+            {% for i in materiais %}<option value="{{ i.id }}">{{ i.material }} — {{ i.quantidade }} {{ i.unidade }} em estoque (R$ {{ "%.2f"|format(i.custo_medio) }})</option>{% endfor %}
+          </select>
+          <input type="number" min="1" step="1" name="quantidade" placeholder="Quantidade" required>
+          <input type="number" min="0" step="0.01" name="custo_unitario" placeholder="Custo unitário R$" required>
+          <input type="text" name="motivo" placeholder="Motivo / fornecedor (opcional)">
+          <button type="submit">Dar entrada</button>
+        </form>
+        <p style="padding: 0 15px 15px; font-size: 13px; color: #666;">Antes de entrar, aparece uma tela de confirmação com o material, a quantidade, o novo total e o novo custo médio. O custo médio vira a média ponderada entre o que já tinha no estoque e o que está entrando. A retirada para obra e o recebimento da ordem de compra continuam funcionando como antes.</p>
+      </div>
+      <div class="painel">
+        <table>
+          <tr><th>Material</th><th>Quantidade</th><th>Unidade</th><th>Custo m&eacute;dio</th><th>Valor total</th><th>Status</th><th>M&iacute;nimo</th></tr>
+          {% for i in itens %}
+          <tr><td>{{ i.material }}</td><td>{{ i.quantidade }}</td><td>{{ i.unidade }}</td><td>R$ {{ "%.2f"|format(i.custo_medio) }}</td><td>R$ {{ "%.2f"|format(i.valor_total) }}</td><td>{% if i.baixo %}⚠️ Estoque baixo{% else %}OK{% endif %}</td><td><form method="post" action="/materiais/{{ i.id }}/minimo" style="display: flex; gap: 5px; align-items: center;"><input type="number" min="0" step="1" name="minimo" value="{{ i.minimo }}" style="width: 70px; padding: 6px; border: 1px solid #ccc; border-radius: 3px;"><button type="submit" style="background: #2f6fb2; color: #fff; border: none; padding: 7px 12px; border-radius: 3px; cursor: pointer;">Salvar</button></form></td></tr>
+          {% else %}
+          <tr><td colspan="7">Nenhum material encontrado.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

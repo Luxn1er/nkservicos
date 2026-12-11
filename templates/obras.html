@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Obras - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras" class="ativo">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>Obras</h1>
+      <p style="margin-bottom: 15px;">Cada cliente vira uma obra. Clique numa obra para ver os detalhes dela, com o financeiro calculado.</p>
+      <p style="margin-bottom: 15px; padding: 10px; background: #fff8e1; border: 1px solid #f0d48a; border-radius: 4px;">Dados de teste — os clientes, obras, materiais e valores desta tela são falsos, só para testar o sistema. Troque pelos dados reais da NK antes de usar de verdade. Para recomeçar do zero, apague o arquivo nk_servicos.db e rode o sistema de novo.</p>
+      <p style="margin-bottom: 15px;"><a href="/obras/nova" style="color: #2f6fb2;">+ Cadastrar nova obra</a> &nbsp;|&nbsp; <a href="/clientes" style="color: #2f6fb2;">Clientes</a></p>
+      <div class="painel">
+        <table>
+          <tr><th>Obra</th><th>Cliente</th><th>Valor da obra</th><th>Gasto total</th><th>Saldo</th><th>Status</th></tr>
+          {% for o in obras %}
+          <tr><td><a href="/obras/{{ o.id }}" style="color: #2f6fb2;">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td>R$ {{ "%.2f"|format(o.valor) }}</td><td>R$ {{ "%.2f"|format(o.financeiro.gasto_total) }}</td><td>R$ {{ "%.2f"|format(o.financeiro.saldo) }}</td><td>{{ o.status }}</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+      <p style="margin-top: 15px; font-size: 13px; color: #666;">Gasto total = gasto base da obra (já inclui as retiradas) + NFS-e da obra. Saldo = valor da obra − gasto total.</p>
+    </main>
+  </div>
+</body>
+</html>

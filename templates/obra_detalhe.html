@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ obra.nome }} - Painel ADM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras" class="ativo">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <h1>{{ obra.nome }}</h1>
+      <p style="margin-bottom: 15px;">Cliente: {{ obra.cliente }} &nbsp;|&nbsp; Status: {{ obra.status }} &nbsp;|&nbsp; <a href="/obras" style="color: #2f6fb2;">Voltar para Obras</a></p>
+      <div class="painel" style="margin-bottom: 20px;">
+        <h2>Financeiro da obra</h2>
+        <table>
+          <tr><th>Item</th><th>Valor</th></tr>
+          <tr><td>Valor da obra</td><td>R$ {{ "%.2f"|format(obra.valor) }}</td></tr>
+          <tr><td>Gasto base (já inclui as retiradas)</td><td>R$ {{ "%.2f"|format(obra.financeiro.gasto_base) }}</td></tr>
+          <tr><td>NFS-e (valor bruto)</td><td>R$ {{ "%.2f"|format(obra.financeiro.nfse_total) }}</td></tr>
+          <tr><td><b>Gasto total</b></td><td><b>R$ {{ "%.2f"|format(obra.financeiro.gasto_total) }}</b></td></tr>
+          <tr><td><b>Saldo (valor − gasto total)</b></td><td><b>R$ {{ "%.2f"|format(obra.financeiro.saldo) }}</b></td></tr>
+        </table>
+        <p style="padding: 10px 15px; font-size: 13px; color: #666;">Retiradas registradas: R$ {{ "%.2f"|format(obra.financeiro.retiradas_total) }} — esse valor já está dentro do gasto base, por isso não é somado de novo.</p>
+      </div>
+      <div class="painel" style="margin-bottom: 20px;">
+        <h2>Retiradas para esta obra</h2>
+        <table>
+          <tr><th>Material</th><th>Quantidade</th><th>Valor</th><th>Status</th></tr>
+          {% for r in retiradas %}
+          <tr><td>{{ r.material }}</td><td>{{ r.quantidade }} {{ r.unidade }}</td><td>R$ {{ "%.2f"|format(r.valor_total) }}</td><td>{% if (r.status or 'ativa') == 'estornada' %}estornada{% else %}ativa{% endif %}</td></tr>
+          {% else %}
+          <tr><td colspan="4">Nenhuma retirada registrada.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+      <div class="painel">
+        <h2>NFS-e desta obra</h2>
+        <table>
+          <tr><th>Nº</th><th>Tomador</th><th>Serviço</th><th>Valor bruto</th></tr>
+          {% for f in nfse %}
+          <tr><td>{{ f.numero }}</td><td>{{ f.tomador_nome }}</td><td>{{ f.descricao_servico }}</td><td>R$ {{ "%.2f"|format(f.valor_bruto) }}</td></tr>
+          {% else %}
+          <tr><td colspan="4">Nenhuma NFS-e registrada.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

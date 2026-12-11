@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nota Fiscal nº {{ nota.numero }} - NK Serviços</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+  <style>
+    @media print { .menu, .topo, .no-print { display: none !important; } .conteudo { padding: 0; } }
+    .aviso { border: 3px solid #a00; color: #a00; padding: 12px; text-align: center; font-weight: bold; margin-bottom: 20px; }
+  </style>
+</head>
+<body>
+  <header class="topo">
+    <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
+    <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
+  </header>
+  <div class="layout">
+    <nav class="menu">
+      <a href="/obras">Obras</a>
+      <a href="/clientes">Clientes</a>
+      <a href="/nota-fiscal" class="ativo">Nota Fiscal</a>
+      <a href="/ordem-compra">Ordem de Compra</a>
+      <a href="/retirada">Retirada para Obra</a>
+      <a href="/consulta-estoque">Consulta Estoque</a>
+      <a href="/historico">Histórico</a>
+      <a href="/faturamento">Faturamento</a>
+      <a href="/obras/nova">Cadastro</a>
+      {% if is_admin %}<a href="/usuarios">Usuários</a>{% endif %}
+      <div style="padding: 15px 20px 5px; font-size: 12px; color: #888;">OBRAS</div>
+      {% for o in obras %}
+      <a href="/obras/{{ o.id }}" style="font-size: 14px;">{{ o.nome }}</a>
+      {% endfor %}
+    </nav>
+    <main class="conteudo">
+      <div class="aviso">DOCUMENTO INTERNO — NÃO É UMA NFS-e AUTORIZADA PELA PREFEITURA/SEFAZ</div>
+      <h1>Nota Fiscal de Serviço — nº interno {{ nota.numero }}</h1>
+      <p style="margin-bottom: 15px;">Data: {{ nota.data }} &nbsp;|&nbsp; Status: {{ nota.status }}</p>
+      <div class="painel" style="margin-bottom: 20px; padding: 15px;">
+        <h2>Emitente</h2>
+        <p>{{ emitente_nome }}<br>CNPJ {{ emitente_cnpj }}<br>{{ emitente_cidade }}</p>
+      </div>
+      <div class="painel" style="margin-bottom: 20px; padding: 15px;">
+        <h2>Tomador</h2>
+        <p>{{ nota.tomador_nome }}<br>{{ nota.tomador_documento }}<br>{{ nota.tomador_endereco }}</p>
+      </div>
+      <div class="painel" style="margin-bottom: 20px; padding: 15px;">
+        <h2>Serviço</h2>
+        <p>Obra: {{ nota.obra }}</p>
+        <p>{{ nota.descricao_servico }}</p>
+      </div>
+      <div class="painel" style="margin-bottom: 20px;">
+        <table>
+          <tr><th>Valor bruto</th><th>Alíquota ISS</th><th>Valor ISS</th><th>Valor líquido</th></tr>
+          <tr>
+            <td>R$ {{ "%.2f"|format(nota.valor_bruto) }}</td>
+            <td>{{ "%.2f"|format(nota.aliquota_iss) }}%</td>
+            <td>R$ {{ "%.2f"|format(nota.valor_iss) }}</td>
+            <td>R$ {{ "%.2f"|format(nota.valor_liquido) }}</td>
+          </tr>
+        </table>
+      </div>
+      <p style="font-size: 13px; margin-bottom: 15px;">Número interno sequencial apenas para controle do sistema. Sem número oficial de NFS-e, sem chave de acesso e sem protocolo de autorização. A alíquota de ISS usada ({{ "%.2f"|format(nota.aliquota_iss) }}%) é a informada no cadastro e precisa ser confirmada com o contador da NK antes de qualquer emissão oficial.</p>
+      <p class="no-print"><a href="/nota-fiscal">Voltar para Nota Fiscal</a> &nbsp;|&nbsp; <button onclick="window.print()" class="btn-icone" title="Imprimir" aria-label="Imprimir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span class="sr-only">Imprimir</span></button></p>
+    </main>
+  </div>
+</body>
+</html>
