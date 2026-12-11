@@ -220,3 +220,39 @@ table th { white-space: nowrap; }
   .painel table th:first-child, .painel table td:first-child { max-width: 110px; }
   table { min-width: 520px; }
 }
+
+/* ---- Menu hamburguer / gaveta lateral no celular (ate 768px) ----
+   No celular o menu horizontal cortava os itens ("Retira...") e a
+   pagina ficava feia. Agora o menu some da tela e so aparece como
+   uma gaveta lateral quando o usuario toca no botao hamburguer
+   (☰) no topo. Desktop nao muda: o botao fica escondido e a
+   barra lateral continua igual. As regras ficam no fim do arquivo
+   de proposito, para valerem por cima das regras antigas do menu
+   horizontal. */
+
+/* Botao hamburguer: escondido no desktop. Icones do menu. */
+.btn-menu { display: none; }
+.menu-overlay { display: none; }
+.menu a { display: flex; align-items: center; gap: 10px; }
+.menu a svg.icone-menu { width: 18px; height: 18px; min-width: 18px; min-height: 18px; flex: 0 0 18px; display: block; }
+
+@media (max-width: 768px) {
+  /* Botao hamburguer: 44px de toque, primeiro item do topo. */
+  .btn-menu { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; background: transparent; border: none; border-radius: 6px; cursor: pointer; color: #333; flex: 0 0 44px; }
+  .btn-menu svg { width: 26px; height: 26px; display: block; }
+  .btn-menu:active { background: rgba(0, 0, 0, 0.08); }
+  .topo { flex-wrap: nowrap; }
+
+  /* A gaveta: o proprio .menu vira um painel fixo na esquerda,
+     fora da tela ate abrir (translateX), com rolagem propria. */
+  .menu { position: fixed; top: 0; left: 0; bottom: 0; width: 280px; max-width: 85vw; height: 100vh; height: 100dvh; z-index: 1000; background: #fafafa; border-right: 1px solid #ddd; border-bottom: none; padding: 10px 0 20px; display: block; overflow-y: auto; overflow-x: hidden; transform: translateX(-105%); transition: transform 0.25s ease; box-shadow: none; }
+  .menu.aberto { transform: translateX(0); box-shadow: 4px 0 16px rgba(0, 0, 0, 0.25); }
+  .menu a { display: flex; align-items: center; gap: 10px; flex: none; text-align: left; padding: 13px 20px; font-size: 15px; white-space: normal; }
+  .menu a.ativo { border-bottom: none; }
+  .menu div { display: block; }
+
+  /* Fundo escuro atras da gaveta: tocar nele fecha o menu. */
+  .menu-overlay { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 900; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+  body.menu-aberto .menu-overlay { opacity: 1; pointer-events: auto; }
+  body.menu-aberto { overflow: hidden; }
+}

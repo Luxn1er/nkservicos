@@ -674,8 +674,20 @@ def usuarios():
 @app.route("/obras")
 @login_obrigatorio
 def obras():
+    # Pagina inicial: mostra por padrao so as obras em andamento.
+    # "?mostrar=concluidas" mostra todas (em andamento + concluidas),
+    # para nenhuma obra ficar escondida para sempre.
+    mostrar = request.args.get("mostrar") or ""
+    todas = obras_com_financeiro()
+    if mostrar == "concluidas":
+        lista = todas
+    else:
+        mostrar = "andamento"
+        lista = [o for o in todas if (o.get("status") or "") != "Concluída"]
     ctx = contexto()
-    ctx["obras"] = obras_com_financeiro()
+    ctx["obras"] = lista
+    ctx["mostrar"] = mostrar
+    ctx["total_concluidas"] = sum(1 for o in todas if (o.get("status") or "") == "Concluída")
     return render_template("obras.html", **ctx)
 
 @app.route("/obras/<int:obra_id>")
