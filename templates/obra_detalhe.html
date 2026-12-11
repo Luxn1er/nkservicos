@@ -32,6 +32,7 @@
     </nav>
     <main class="conteudo">
       <h1>{{ obra.nome }}</h1>
+      {% if criada %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra criada. Os materiais do estoque já foram retirados para ela e o pedido de compra, se criado, está Pendente aguardando o Financeiro.</p>{% endif %}
       <p class="subtitulo">Cliente: {{ obra.cliente }} · Status: {{ obra.status }} · <a href="/obras">Voltar</a></p>
       <div class="painel" style="margin-bottom: 20px;">
         <h2>Financeiro da obra</h2>
@@ -55,6 +56,18 @@
           <tr><td colspan="4">Nenhuma retirada registrada.</td></tr>
           {% endfor %}
         </table>
+      </div>
+      <div class="painel" style="margin-bottom: 20px;">
+        <h2>Ordens de compra desta obra</h2>
+        <table>
+          <tr><th>Nº</th><th>Fornecedor</th><th>Item</th><th>Valor</th><th>Status</th></tr>
+          {% for o in ordens %}
+          <tr><td>{{ o.numero }}</td><td>{{ o.fornecedor }}</td><td>{{ o.material }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td>{{ o.status }}</td></tr>
+          {% else %}
+          <tr><td colspan="5">Nenhuma ordem de compra para esta obra.</td></tr>
+          {% endfor %}
+        </table>
+        <p style="padding: 10px 15px; font-size: 13px; color: #666;"><a href="/ordem-compra">Ver todas as ordens de compra</a></p>
       </div>
       <div class="painel">
         <h2>NFS-e desta obra</h2>

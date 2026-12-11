@@ -39,19 +39,69 @@
           <select name="cliente" required style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
             <option value="">Escolha o cliente</option>
             {% for c in clientes %}
-            <option value="{{ c.nome }}">{{ c.nome }}</option>
+            <option value="{{ c.nome }}" {% if valores.cliente == c.nome %}selected{% endif %}>{{ c.nome }}</option>
             {% endfor %}
           </select>
           <label style="margin-top: 10px;">Nome da obra</label>
-          <input type="text" name="nome" placeholder="Ex.: Obra Residencial Centro" required style="min-width: 300px;">
+          <input type="text" name="nome" placeholder="Ex.: Obra Residencial Centro" required style="min-width: 300px;" value="{{ valores.nome }}">
           <label style="margin-top: 10px;">Valor da obra (R$)</label>
-          <input type="number" step="0.01" min="0" name="valor" placeholder="0,00" required style="min-width: 300px;">
+          <input type="number" step="0.01" min="0" name="valor" placeholder="0,00" required style="min-width: 300px;" value="{{ valores.valor }}">
           <label style="margin-top: 10px;">Status</label>
           <select name="status" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
-            <option>Em andamento</option>
-            <option>Concluída</option>
-            <option>Pausada</option>
+            {% for s in ["Em andamento", "Concluída", "Pausada"] %}
+            <option {% if valores.status == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
           </select>
+
+          <h2 style="margin-top: 25px;">Materiais do estoque <span style="font-weight: normal; font-size: 14px; color: #666;">(opcional)</span></h2>
+          <p style="font-size: 14px; color: #666; margin-bottom: 10px;">O material sai do estoque e o custo vai para o gasto da obra, como uma retirada.</p>
+          <div id="linhas-materiais" style="display: flex; flex-direction: column; gap: 8px; width: 100%;">
+            {% for linha in linhas_mat %}
+            <div class="linha-material" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <select name="mat_material" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 220px;">
+                <option value="">Escolha o material</option>
+                {% for m in materiais %}
+                <option value="{{ m.material }}" {% if linha.material == m.material %}selected{% endif %} {% if m.quantidade <= 0 %}disabled{% endif %}>{{ m.material }} — {{ m.quantidade }} {{ m.unidade }}{% if m.quantidade <= 0 %} (sem estoque){% endif %}</option>
+                {% endfor %}
+              </select>
+              <input type="number" min="1" step="1" name="mat_quantidade" placeholder="Quantidade" style="width: 130px;" value="{{ linha.quantidade }}">
+              <button type="button" onclick="removerLinhaMaterial(this)" title="Remover esta linha" aria-label="Remover esta linha" style="background: #fde8e8; color: #a00; border: 1px solid #f5c6c6; border-radius: 4px; cursor: pointer; padding: 6px 10px;">✕</button>
+            </div>
+            {% endfor %}
+          </div>
+          <button type="button" onclick="adicionarLinhaMaterial()" style="margin-top: 10px;">+ Adicionar material</button>
+
+          <h2 style="margin-top: 25px;">Pedido de compra para esta obra <span style="font-weight: normal; font-size: 14px; color: #666;">(opcional)</span></h2>
+          <label style="display: flex; gap: 8px; align-items: center; font-size: 15px;">
+            <input type="checkbox" name="oc_ativo" value="1" id="oc-ativo" {% if oc.ativo %}checked{% endif %} onchange="alternarPedidoCompra()"> Preciso comprar mais material para esta obra
+          </label>
+          <div id="campos-pedido" style="display: {% if oc.ativo %}flex{% else %}none{% endif %}; flex-direction: column; align-items: flex-start; gap: 0; width: 100%;">
+            <label style="margin-top: 10px;">Fornecedor</label>
+            <input type="text" name="oc_fornecedor" placeholder="Fornecedor" style="min-width: 300px;" value="{{ oc.fornecedor }}">
+            <label style="margin-top: 10px;">Tipo</label>
+            <select name="oc_tipo" id="oc-tipo" onchange="alternarItemPedido()" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
+              {% for t in tipos %}<option value="{{ t }}" {% if oc.tipo == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+            </select>
+            <span id="oc-campo-material" style="display: flex; flex-direction: column; align-items: flex-start;">
+              <label style="margin-top: 10px;">Material</label>
+              <input type="text" name="oc_material" id="oc-input-material" placeholder="Material" style="min-width: 300px;" value="{{ oc.material }}">
+            </span>
+            <span id="oc-campo-outros" style="display: none; flex-direction: column; align-items: flex-start;">
+              <label style="margin-top: 10px;">Especifique o tipo</label>
+              <select name="oc_especificacao" id="oc-especificacao" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
+                <option value="">Especifique o tipo...</option>
+                {% for e in especificacoes %}<option value="{{ e }}" {% if oc.especificacao == e %}selected{% endif %}>{{ e }}</option>{% endfor %}
+              </select>
+              <label style="margin-top: 10px;">O que vai ser comprado?</label>
+              <input type="text" name="oc_descricao" id="oc-input-descricao" placeholder="O que vai ser comprado?" style="min-width: 300px;" value="{{ oc.descricao }}">
+            </span>
+            <label style="margin-top: 10px;">Quantidade</label>
+            <input type="text" name="oc_quantidade" placeholder="Quantidade" style="min-width: 300px;" value="{{ oc.quantidade }}">
+            <label style="margin-top: 10px;">Valor (R$)</label>
+            <input type="number" step="0.01" min="0" name="oc_valor" placeholder="0,00" style="min-width: 300px;" value="{{ oc.valor }}">
+            <p style="font-size: 14px; color: #666; margin-top: 8px;">O pedido nasce <b>Pendente</b>, aguardando a aprovação do Financeiro.</p>
+          </div>
+
           <button type="submit" style="margin-top: 15px;">Cadastrar obra</button>
         </form>
       </div>
@@ -59,6 +109,41 @@
   </div>
 
   <script>
+    /* Linhas de materiais do estoque: adiciona/remove linhas. */
+    function adicionarLinhaMaterial() {
+      var lista = document.getElementById('linhas-materiais');
+      var primeira = lista.querySelector('.linha-material');
+      var nova = primeira.cloneNode(true);
+      nova.querySelectorAll('select, input').forEach(function (c) { c.value = ''; });
+      lista.appendChild(nova);
+    }
+    function removerLinhaMaterial(botao) {
+      var lista = document.getElementById('linhas-materiais');
+      var linhas = lista.querySelectorAll('.linha-material');
+      if (linhas.length <= 1) {
+        linhas[0].querySelectorAll('select, input').forEach(function (c) { c.value = ''; });
+        return;
+      }
+      botao.closest('.linha-material').remove();
+    }
+    /* Pedido de compra: mostra/esconde os campos e alterna o campo de item. */
+    function alternarPedidoCompra() {
+      var ativo = document.getElementById('oc-ativo').checked;
+      document.getElementById('campos-pedido').style.display = ativo ? 'flex' : 'none';
+    }
+    function alternarItemPedido() {
+      var tipo = document.getElementById('oc-tipo').value;
+      var campoMaterial = document.getElementById('oc-campo-material');
+      var campoOutros = document.getElementById('oc-campo-outros');
+      if (tipo === 'outros') {
+        campoMaterial.style.display = 'none';
+        campoOutros.style.display = 'flex';
+      } else {
+        campoMaterial.style.display = 'flex';
+        campoOutros.style.display = 'none';
+      }
+    }
+    document.addEventListener('DOMContentLoaded', alternarItemPedido);
     /* Menu lateral (gaveta) no celular: abre/fecha com o botao hamburguer. */
     function alternarMenu(e) {
       if (e) e.stopPropagation();

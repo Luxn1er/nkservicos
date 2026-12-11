@@ -703,40 +703,150 @@ def obra_detalhe(obra_id):
             "SELECT * FROM retiradas WHERE obra = ? ORDER BY id DESC", (obra["nome"],)).fetchall()]
         nfse = [dict(l) for l in conexao.execute(
             "SELECT * FROM notas_fiscais WHERE obra = ? ORDER BY numero DESC", (obra["nome"],)).fetchall()]
+        ordens = [normalizar_ordem(l) for l in conexao.execute(
+            "SELECT * FROM ordens_compra WHERE obra = ? ORDER BY numero DESC", (obra["nome"],)).fetchall()]
     finally:
         conexao.close()
     return render_template("obra_detalhe.html", obra=obra, retiradas=retiradas,
-                           nfse=nfse, **contexto())
+                           nfse=nfse, ordens=ordens,
+                           criada=request.args.get("criada"), **contexto())
 
 @app.route("/obras/nova", methods=["GET", "POST"])
 @login_obrigatorio
 def obra_nova():
+    """Cadastrar obra, com duas secoes opcionais no mesmo formulario:
+    (1) materiais do estoque — cada linha vira uma retirada para a obra
+    nova (baixa no estoque pelo custo medio e soma no gasto da obra);
+    (2) pedido de compra para esta obra — cria uma ordem de compra
+    Pendente ligada a obra nova. Tudo e validado ANTES de criar a
+    obra: se qualquer linha ou o pedido estiver invalido, nada e
+    criado e o formulario volta com os dados preenchidos."""
     erro = None
+    # Valores digitados, devolvidos ao formulario quando ha erro.
+    valores = {"nome": "", "cliente": "", "valor": "", "status": "Em andamento"}
+    linhas_mat = [{"material": "", "quantidade": ""}]
+    oc = {"ativo": "", "fornecedor": "", "tipo": "material", "material": "",
+          "especificacao": "", "descricao": "", "quantidade": "", "valor": ""}
     if request.method == "POST":
-        nome = (request.form.get("nome") or "").strip()
-        cliente = (request.form.get("cliente") or "").strip()
+        valores["nome"] = (request.form.get("nome") or "").strip()
+        valores["cliente"] = (request.form.get("cliente") or "").strip()
+        valores["valor"] = request.form.get("valor") or ""
+        valores["status"] = request.form.get("status") or "Em andamento"
         try:
-            valor = float(request.form.get("valor") or 0)
+            valor = float(valores["valor"] or 0)
         except ValueError:
             valor = 0
-        status = request.form.get("status") or "Em andamento"
-        if not nome or not cliente:
+        # --- Linhas de materiais do estoque ---
+        nomes_mat = request.form.getlist("mat_material")
+        qtds_mat = request.form.getlist("mat_quantidade")
+        linhas_mat = []
+        for mat_nome, mat_qtd in zip(nomes_mat, qtds_mat):
+            mat_nome = (mat_nome or "").strip()
+            mat_qtd = (mat_qtd or "").strip()
+            if mat_nome or mat_qtd:
+                linhas_mat.append({"material": mat_nome, "quantidade": mat_qtd})
+        if not linhas_mat:
+            linhas_mat = [{"material": "", "quantidade": ""}]
+        # --- Pedido de compra (secao opcional) ---
+        oc["ativo"] = request.form.get("oc_ativo") or ""
+        oc["fornecedor"] = (request.form.get("oc_fornecedor") or "").strip()
+        oc["tipo"] = request.form.get("oc_tipo") or "material"
+        oc["material"] = (request.form.get("oc_material") or "").strip()
+        oc["especificacao"] = (request.form.get("oc_especificacao") or "").strip()
+        oc["descricao"] = (request.form.get("oc_descricao") or "").strip()
+        oc["quantidade"] = (request.form.get("oc_quantidade") or "").strip()
+        oc["valor"] = request.form.get("oc_valor") or ""
+        oc_preenchido = bool(oc["ativo"] or oc["fornecedor"] or oc["material"]
+                             or oc["descricao"] or oc["quantidade"] or oc["valor"])
+        # Item do pedido: um so campo por vez, igual a /ordem-compra.
+        if oc["tipo"] == "outros":
+            oc_item = oc["descricao"]
+        else:
+            oc_item = oc["material"]
+        try:
+            oc_valor = float(oc["valor"] or 0)
+        except ValueError:
+            oc_valor = 0
+        # --- Validacao (nada e criado se algo estiver errado) ---
+        materiais = {m["material"]: m for m in listar_materiais()}
+        retiradas_validas = []  # (material, quantidade, valor_total)
+        totais_por_material = {}
+        if not valores["nome"] or not valores["cliente"]:
             erro = "Preencha o nome da obra e o cliente."
         elif valor < 0:
             erro = "O valor da obra nao pode ser negativo."
-        else:
+        if not erro:
+            for linha in linhas_mat:
+                if not linha["material"] and not linha["quantidade"]:
+                    continue  # linha vazia: nenhum material nessa linha
+                mat = materiais.get(linha["material"])
+                try:
+                    qtd = int(linha["quantidade"] or 0)
+                except ValueError:
+                    qtd = 0
+                if not mat:
+                    erro = f'Material "{linha["material"]}" nao encontrado no estoque.'
+                    break
+                if qtd <= 0:
+                    erro = f'Quantidade de {linha["material"]} tem que ser maior que zero.'
+                    break
+                totais_por_material[linha["material"]] = (
+                    totais_por_material.get(linha["material"], 0) + qtd)
+                if totais_por_material[linha["material"]] > mat["quantidade"]:
+                    erro = (f'Nao tem estoque suficiente: so ha {mat["quantidade"]} '
+                           f'{mat["unidade"]} de {linha["material"]}.')
+                    break
+                retiradas_validas.append((mat, qtd, qtd * mat["custo_medio"]))
+        if not erro and oc_preenchido:
+            if not oc["fornecedor"] or not oc_item or not oc["quantidade"]:
+                erro = "Para o pedido de compra, preencha fornecedor, o item e a quantidade."
+            elif oc_valor <= 0:
+                erro = "O valor do pedido de compra tem que ser maior que zero."
+            elif oc["tipo"] not in TIPOS_COMPRA:
+                erro = "Tipo de compra invalido."
+            elif oc["tipo"] == "outros" and oc["especificacao"] not in ESPECIFICACOES_OUTROS:
+                erro = "Escolha o tipo do pedido: serviços, gasolina, alimentação, estadia ou outro."
+        if not erro:
             conexao = conectar()
             try:
-                conexao.execute(
+                cursor = conexao.execute(
                     "INSERT INTO obras (cliente, nome, valor, gasto, status) VALUES (?, ?, ?, 0, ?)",
-                    (cliente, nome, valor, status),
+                    (valores["cliente"], valores["nome"], valor, valores["status"]),
                 )
+                obra_id = cursor.lastrowid
+                for mat, qtd, valor_total in retiradas_validas:
+                    conexao.execute("UPDATE materiais SET quantidade = quantidade - ? WHERE material = ?",
+                                    (qtd, mat["material"]))
+                    conexao.execute("UPDATE obras SET gasto = gasto + ? WHERE id = ?",
+                                    (valor_total, obra_id))
+                    conexao.execute(
+                        "INSERT INTO retiradas (obra, material, quantidade, unidade, custo_unitario, valor_total, status) VALUES (?, ?, ?, ?, ?, ?, 'ativa')",
+                        (valores["nome"], mat["material"], qtd, mat["unidade"],
+                         mat["custo_medio"], valor_total),
+                    )
+                numero_oc = None
+                if oc_preenchido:
+                    especificacao_oc = oc["especificacao"] if oc["tipo"] == "outros" else ""
+                    cursor_oc = conexao.execute(
+                        "INSERT INTO ordens_compra (fornecedor, material, quantidade, valor, status, data, obra, tipo, especificacao) VALUES (?, ?, ?, ?, 'Pendente', ?, ?, ?, ?)",
+                        (oc["fornecedor"], oc_item, oc["quantidade"], oc_valor,
+                         date.today().isoformat(), valores["nome"], oc["tipo"], especificacao_oc),
+                    )
+                    numero_oc = cursor_oc.lastrowid
                 conexao.commit()
-                registrar_historico("Criar obra", f'Obra "{nome}" criada para o cliente {cliente} (valor R$ {valor:.2f}).')
+                detalhe = f'Obra "{valores["nome"]}" criada para o cliente {valores["cliente"]} (valor R$ {valor:.2f}).'
+                if retiradas_validas:
+                    detalhe += f' {len(retiradas_validas)} material(is) retirado(s) do estoque para a obra.'
+                if numero_oc:
+                    detalhe += f' Pedido de compra nº {numero_oc} criado (Pendente, aguardando o Financeiro).'
+                registrar_historico("Criar obra", detalhe)
             finally:
                 conexao.close()
-            return redirect(url_for("obras"))
+            return redirect(url_for("obra_detalhe", obra_id=obra_id, criada="1"))
     return render_template("obra_nova.html", clientes=listar_clientes(),
+                           materiais=listar_materiais(), tipos=TIPOS_COMPRA,
+                           especificacoes=ESPECIFICACOES_OUTROS,
+                           valores=valores, linhas_mat=linhas_mat, oc=oc,
                            erro=erro, **contexto())
 
 @app.route("/clientes", methods=["GET", "POST"])

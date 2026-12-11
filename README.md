@@ -19,7 +19,7 @@ sistema-python/
 ├── templates/
     ├── login.html          # Tela de login (usuário e senha)
     ├── obras.html          # Lista de obras com gasto total calculado e saldo
-    ├── obra_detalhe.html   # Detalhe da obra: financeiro, retiradas e NFS-e
+    ├── obra_detalhe.html   # Detalhe da obra: financeiro, retiradas, ordens de compra e NFS-e
     ├── obra_nova.html      # Cadastrar nova obra a partir de um cliente
     ├── clientes.html       # Cadastrar e listar clientes
     ├── consulta_estoque.html # Busca no estoque, custo médio, valor total e alerta de estoque baixo; cadastro de material novo, entrada manual no estoque e edição do mínimo
@@ -124,6 +124,17 @@ obra, o valor e o status. A obra nova aparece na lista de **Obras** e
 na barra de obras do menu lateral. Os clientes de teste ("Cliente
 Teste 1" a "Cliente Teste 5") são falsos, só para testar o sistema —
 trocar pelos clientes reais da NK Serviços.
+
+Ao cadastrar a obra já dá para **adicionar materiais do estoque**
+(seção opcional, com linhas de material + quantidade: cada linha vira
+uma retirada para a obra nova, com baixa no estoque pelo custo médio e
+soma no gasto da obra) e **abrir um pedido de compra para esta obra**
+(seção opcional: fornecedor, tipo material/outros, item, quantidade e
+valor — o pedido nasce **Pendente**, aguardando a aprovação do
+Financeiro, igual às ordens criadas em Ordem de Compra). Se a
+quantidade de algum material passar do estoque, a obra **não** é
+criada e o formulário volta com os dados preenchidos. O detalhe da
+obra mostra os materiais retirados e as ordens de compra dela.
 
 ## Confirmação antes de enviar (retirada e ordem de compra)
 
