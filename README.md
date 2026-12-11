@@ -40,7 +40,7 @@ O login agora é de verdade, com vários usuários guardados no banco
 (tabela `usuarios`). A senha de cada usuário fica guardada com hash
 (`werkzeug.security`, que já vem com o Flask) — nunca em texto no
 banco nem no código. Na primeira vez que o sistema roda, ele cria o
-administrador inicial: usuário `admin`, senha `220319`, nome
+administrador inicial: usuário `admin` (troque a senha depois do primeiro acesso), nome
 Pedro Sena. **Troque essa senha logo depois do primeiro acesso** na página
 **Usuários** (só o administrador troca senhas) e crie usuários
 reais para a equipe da NK.
@@ -339,7 +339,7 @@ Postgres fica para depois, se um dia a NK precisar.
    o serviço na mão, defina uma `SECRET_KEY` com um valor secreto
    qualquer nas configurações do serviço (Environment).
 4. Depois do primeiro deploy, abra a URL `*.onrender.com` do serviço
-   e entre com o login inicial **admin / 220319**. **Troque essa
+   e entre com o login inicial **admin** com a senha inicial definida no código. **Troque essa
    senha na página Usuários** e crie os usuários reais da NK.
 5. Para usar o domínio próprio, no serviço clique em **Settings >
    Custom Domain** e adicione **nkservicos.com** (já registrado),
@@ -362,4 +362,4 @@ python app.py
 
 Depois abra http://127.0.0.1:5000
 
-Login inicial: usuário `admin` / senha `220319` (trocar a senha depois do primeiro acesso, na página Usuários — só o admin troca senhas)
+Login inicial: usuário `admin` (trocar a senha depois do primeiro acesso, na página Usuários — só o admin troca senhas; não deixe a senha inicial anotada no README)
