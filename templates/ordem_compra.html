@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ordem de Compra - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
 </head>
 <body>
   <header class="topo">
-    <button type="button" class="btn-menu" id="btn-menu" aria-label="Abrir menu" aria-expanded="false" onclick="alternarMenu(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+    <button type="button" class="btn-menu" id="btn-menu" aria-label="Abrir menu" aria-expanded="false" onclick="alternarMenu(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
     <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
     <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
   </header>
@@ -32,7 +32,7 @@
     </nav>
     <main class="conteudo">
       <h1>Ordem de Compra</h1>
-      <p style="margin-bottom: 15px;">Antes de criar, aparece uma tela de confirmação com o fornecedor, o item, o tipo, a quantidade e o valor total. Só aparece <b>um campo de item por vez</b>: se o tipo for <b>material</b>, digite só o nome do material (não vem do estoque); se for <b>outros</b>, especifique o tipo (serviços, gasolina, alimentação, estadia ou outro) e descreva o que vai ser comprado. Se a ordem tem uma <b>obra</b>, ao receber o material vai <b>direto para a obra</b> (o valor soma no gasto dela e nada entra no estoque). Se não tem obra, só <b>material</b> entra no estoque quando a ordem é recebida; <b>outros</b> é despesa e não vai para o estoque. Toda ordem nova fica <b>Pendente</b> aguardando a aprovação do Financeiro (admin): só depois de aprovada ela pode ser recebida.</p>
+      <p class="subtitulo">Ordem nova fica Pendente até o Financeiro aprovar.</p>
       <p style="margin-bottom: 15px;"><a href="/ordem-compra/exportar-excel" class="btn-icone" title="Baixar Excel" aria-label="Baixar Excel com todas as ordens de compra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg><span class="sr-only">Baixar Excel</span></a></p>
       {% if aviso == "aprovada" %}
       <p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Ordem aprovada pelo Financeiro. Agora ela pode ser recebida.</p>

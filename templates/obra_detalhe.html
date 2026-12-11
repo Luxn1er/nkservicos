@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ obra.nome }} - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
 </head>
 <body>
   <header class="topo">
-    <button type="button" class="btn-menu" id="btn-menu" aria-label="Abrir menu" aria-expanded="false" onclick="alternarMenu(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+    <button type="button" class="btn-menu" id="btn-menu" aria-label="Abrir menu" aria-expanded="false" onclick="alternarMenu(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
     <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
     <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
   </header>
@@ -32,7 +32,7 @@
     </nav>
     <main class="conteudo">
       <h1>{{ obra.nome }}</h1>
-      <p style="margin-bottom: 15px;">Cliente: {{ obra.cliente }} &nbsp;|&nbsp; Status: {{ obra.status }} &nbsp;|&nbsp; <a href="/obras" style="color: #2f6fb2;">Voltar para Obras</a></p>
+      <p class="subtitulo">Cliente: {{ obra.cliente }} · Status: {{ obra.status }} · <a href="/obras">Voltar</a></p>
       <div class="painel" style="margin-bottom: 20px;">
         <h2>Financeiro da obra</h2>
         <table>

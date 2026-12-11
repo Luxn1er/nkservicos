@@ -256,3 +256,92 @@ table th { white-space: nowrap; }
   body.menu-aberto .menu-overlay { opacity: 1; pointer-events: auto; }
   body.menu-aberto { overflow: hidden; }
 }
+
+/* ---- Polimento moderno (v7) ----
+   Paleta contida (ardosia + verde NK), sem o azul vivo sublinhado
+   de antes. Fica no fim do arquivo de proposito: vale por cima
+   das regras antigas. */
+:root { --ink: #0f172a; --slate: #334155; --muted: #64748b; --line: #e2e8f0; --green: #15803d; --green-dark: #14532d; --green-soft: #dcfce7; --bg: #f6f7f5; }
+body { background: var(--bg); color: var(--slate); font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+
+/* Links: sem azul vivo, sem sublinhado por padrao. Verde-escuro
+   discreto; sublinhado so no hover/foco. */
+a { color: var(--green-dark); text-decoration: none; }
+a:hover, a:focus-visible { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+table a { color: var(--green-dark); font-weight: 600; }
+table a:hover { color: var(--green); }
+
+/* Topo moderno: branco, sombra suave, logo com anel verde. */
+.topo { background: #fff; height: 56px; padding: 0 16px; gap: 12px; border-bottom: 1px solid var(--line); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06); position: sticky; top: 0; z-index: 500; }
+.topo .logo img { height: 40px; width: 40px; border: 2px solid var(--green-soft); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15); }
+.topo .usuario { font-size: 14px; color: var(--slate); font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.topo .usuario a { color: var(--slate); margin-left: 0; padding: 6px 12px; border-radius: 999px; background: #f1f5f9; font-weight: 600; }
+.topo .usuario a:hover { background: #fee2e2; color: #991b1b; text-decoration: none; }
+
+/* Hamburguer moderno: 40px, cantos arredondados, tracos finos. */
+.btn-menu { width: 40px !important; height: 40px !important; min-width: 40px !important; min-height: 40px !important; flex-basis: 40px !important; border-radius: 10px !important; color: var(--slate) !important; }
+.btn-menu:hover { background: #f1f5f9; }
+.btn-menu svg { width: 22px !important; height: 22px !important; }
+
+/* Menu lateral: ardoria, ativo em verde suave com borda. */
+.menu { background: #fff; border-right: 1px solid var(--line); padding: 12px 8px; }
+.menu a { color: var(--slate); border-radius: 10px; margin: 2px 4px; padding: 11px 14px; font-weight: 500; }
+.menu a:hover { background: #f1f5f9; text-decoration: none; }
+.menu a.ativo { background: var(--green-soft); color: var(--green-dark); font-weight: 700; box-shadow: inset 3px 0 0 var(--green); }
+.menu a svg.icone-menu { color: var(--muted); }
+.menu a.ativo svg.icone-menu, .menu a:hover svg.icone-menu { color: var(--green); }
+.menu div { color: #94a3b8 !important; font-size: 11px !important; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Conteudo, paineis e tabelas mais limpos. */
+.conteudo { padding: 24px 28px; }
+.conteudo h1 { font-size: 22px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; margin-bottom: 16px; }
+.painel { background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05); }
+.painel h2 { font-size: 14px; font-weight: 700; color: var(--ink); padding: 14px 16px; }
+table th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; padding: 12px 16px; border-top: none; background: #f8fafc; }
+table th:first-child { border-radius: 12px 0 0 0; }
+table th:last-child { border-radius: 0 12px 0 0; }
+table td { padding: 12px 16px; border-top: 1px solid #f1f5f9; color: var(--slate); }
+table tr:hover td { background: #f8fafc; }
+
+/* Formularios e botoes. */
+input, select, textarea { border: 1px solid #cbd5e1; border-radius: 10px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid #86efac; border-color: var(--green); }
+.filtro button:not(.btn-icone) { background: var(--green); border-radius: 10px; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1); }
+.filtro button:not(.btn-icone):hover { background: #166534; }
+.login-caixa { border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08); }
+.login-caixa button { background: var(--green); border-radius: 10px; font-weight: 700; }
+.login-caixa button:hover { background: #166534; }
+.btn-confirmar { background: var(--green); border-radius: 10px; }
+.btn-confirmar:hover { background: #166534; }
+.btn-cancelar { border-radius: 10px; }
+.btn-mini { background: var(--green); color: #fff; border: none; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+.btn-mini:hover { background: #166534; }
+
+/* Acoes de pagina, selo de teste e textos curtos. */
+.barra-pagina { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.btn-acao { display: inline-flex; align-items: center; gap: 6px; background: var(--green); color: #fff !important; font-weight: 700; font-size: 14px; padding: 9px 16px; border-radius: 999px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15); }
+.btn-acao:hover { background: #166534; text-decoration: none; }
+.link-suave { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 999px; background: #f1f5f9; color: var(--slate) !important; font-size: 14px; font-weight: 600; }
+.link-suave:hover { background: var(--green-soft); color: var(--green-dark) !important; text-decoration: none; }
+.badge-teste { display: inline-block; font-size: 12px; font-weight: 600; color: #92400e; background: #fef3c7; border: 1px solid #fde68a; border-radius: 999px; padding: 4px 10px; margin-bottom: 16px; }
+.subtitulo { font-size: 14px; color: var(--muted); margin-bottom: 16px; }
+.nota-rodape { margin-top: 14px; font-size: 13px; color: var(--muted); }
+.aviso-interno { display: inline-block; font-size: 13px; font-weight: 600; color: #991b1b; background: #fee2e2; border-radius: 999px; padding: 6px 12px; margin-bottom: 16px; }
+
+/* Cartao de faturamento com verde NK em vez de azul. */
+.card { border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05); }
+.card.azul { background: var(--green); border-color: var(--green); }
+.card.claro { background: var(--green-soft); color: var(--green-dark); border-color: #bbf7d0; }
+.card .rodape a { color: var(--green-dark); }
+
+@media (max-width: 768px) {
+  .topo { height: 56px; padding: 0 12px; gap: 8px; }
+  .topo .logo img { height: 38px; width: 38px; }
+  .conteudo { padding: 16px; }
+  .conteudo h1 { font-size: 20px; }
+  .menu { padding: 12px 8px; }
+  .menu a { padding: 12px 14px; }
+  .menu a.ativo { border-bottom: none; }
+  .barra-pagina .btn-acao { flex: 1 1 auto; justify-content: center; }
+}

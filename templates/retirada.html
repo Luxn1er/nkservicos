@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Retirada para Obra - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
 </head>
 <body>
   <header class="topo">
-    <button type="button" class="btn-menu" id="btn-menu" aria-label="Abrir menu" aria-expanded="false" onclick="alternarMenu(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+    <button type="button" class="btn-menu" id="btn-menu" aria-label="Abrir menu" aria-expanded="false" onclick="alternarMenu(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
     <div class="logo"><img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços"></div>
     <div class="usuario">{{ nome }} <a href="/logout">Sair</a></div>
   </header>
@@ -32,7 +32,6 @@
     </nav>
     <main class="conteudo">
       <h1>Retirada para Obra</h1>
-      <p style="margin-bottom: 15px;">Tira o material do estoque e soma o gasto na obra. O valor é calculado pelo custo médio do material — a confirmar com a NK Serviços. Antes de enviar, aparece uma tela de confirmação com o material, a obra e o valor total. A retirada é o registro da saída do material para a obra. Se não tiver estoque suficiente, a retirada é bloqueada. Se fizer algo errado, dá para desfazer com o botão de estorno na lista abaixo: o material volta para o estoque e o valor sai do gasto da obra.</p>
       {% if erro %}
       <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>{{ erro }}</b></div>
       {% endif %}
