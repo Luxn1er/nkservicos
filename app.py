@@ -3,7 +3,7 @@
 # Para rodar: pip install -r requirements.txt
 #            python app.py
 #            abrir http://127.0.0.1:5000
-# Login inicial: usuario admin / senha admin123 (senha guardada com hash no banco)
+# Login inicial: usuario admin (senha inicial definida no seed, guardada com hash no banco)
 # O admin deve trocar essa senha em /usuarios (so o admin troca senhas) e criar usuarios reais la.
 # Depois do login, a tela inicial é Obras.
 #
@@ -300,7 +300,7 @@ def criar_banco():
         if conexao.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
             conexao.execute(
                 "INSERT INTO usuarios (nome, usuario, senha_hash, is_admin, ativo) VALUES (?, ?, ?, 1, 1)",
-                ("Pedro Sena", "admin", generate_password_hash("admin123")),
+                ("Pedro Sena", "admin", generate_password_hash("220319")),
             )
         if conexao.execute("SELECT COUNT(*) FROM clientes").fetchone()[0] == 0:
             conexao.executemany(
