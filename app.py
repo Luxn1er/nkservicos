@@ -25,6 +25,18 @@ from openpyxl import Workbook
 from functools import wraps
 
 app = Flask(__name__)
+
+
+# Filtro Jinja "brl": formata valor em reais no padrao brasileiro,
+# ex.: 150000.0 -> "150.000,00" (usado como {{ valor|brl }}).
+# So muda a apresentacao; o valor no banco e nos calculos nao muda.
+@app.template_filter("brl")
+def formatar_brl(valor):
+    try:
+        texto = f"{float(valor):,.2f}"
+    except (TypeError, ValueError):
+        return valor
+    return texto.replace(",", "X").replace(".", ",").replace("X", ".")
 # Na Render, defina SECRET_KEY como variável de ambiente (um valor
 # secreto qualquer). Localmente, vale o valor padrão abaixo.
 app.secret_key = os.environ.get("SECRET_KEY", "troque-esta-chave-depois")

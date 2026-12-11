@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ obra.nome }} - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5">
 </head>
 <body>
   <header class="topo">
@@ -35,20 +35,20 @@
         <h2>Financeiro da obra</h2>
         <table>
           <tr><th>Item</th><th>Valor</th></tr>
-          <tr><td>Valor da obra</td><td>R$ {{ "%.2f"|format(obra.valor) }}</td></tr>
-          <tr><td>Gasto base (já inclui as retiradas)</td><td>R$ {{ "%.2f"|format(obra.financeiro.gasto_base) }}</td></tr>
-          <tr><td>NFS-e (valor bruto)</td><td>R$ {{ "%.2f"|format(obra.financeiro.nfse_total) }}</td></tr>
-          <tr><td><b>Gasto total</b></td><td><b>R$ {{ "%.2f"|format(obra.financeiro.gasto_total) }}</b></td></tr>
-          <tr><td><b>Saldo (valor − gasto total)</b></td><td><b>R$ {{ "%.2f"|format(obra.financeiro.saldo) }}</b></td></tr>
+          <tr><td>Valor da obra</td><td><span class="dinheiro">R$ {{ obra.valor|brl }}</span></td></tr>
+          <tr><td>Gasto base (já inclui as retiradas)</td><td><span class="dinheiro">R$ {{ obra.financeiro.gasto_base|brl }}</span></td></tr>
+          <tr><td>NFS-e (valor bruto)</td><td><span class="dinheiro">R$ {{ obra.financeiro.nfse_total|brl }}</span></td></tr>
+          <tr><td><b>Gasto total</b></td><td><b><span class="dinheiro">R$ {{ obra.financeiro.gasto_total|brl }}</span></b></td></tr>
+          <tr><td><b>Saldo (valor − gasto total)</b></td><td><b><span class="dinheiro">R$ {{ obra.financeiro.saldo|brl }}</span></b></td></tr>
         </table>
-        <p style="padding: 10px 15px; font-size: 13px; color: #666;">Retiradas registradas: R$ {{ "%.2f"|format(obra.financeiro.retiradas_total) }} — esse valor já está dentro do gasto base, por isso não é somado de novo.</p>
+        <p style="padding: 10px 15px; font-size: 13px; color: #666;">Retiradas registradas: <span class="dinheiro">R$ {{ obra.financeiro.retiradas_total|brl }}</span> — esse valor já está dentro do gasto base, por isso não é somado de novo.</p>
       </div>
       <div class="painel" style="margin-bottom: 20px;">
         <h2>Retiradas para esta obra</h2>
         <table>
           <tr><th>Material</th><th>Quantidade</th><th>Valor</th><th>Status</th></tr>
           {% for r in retiradas %}
-          <tr><td>{{ r.material }}</td><td>{{ r.quantidade }} {{ r.unidade }}</td><td>R$ {{ "%.2f"|format(r.valor_total) }}</td><td>{% if (r.status or 'ativa') == 'estornada' %}estornada{% else %}ativa{% endif %}</td></tr>
+          <tr><td>{{ r.material }}</td><td>{{ r.quantidade }} {{ r.unidade }}</td><td><span class="dinheiro">R$ {{ r.valor_total|brl }}</span></td><td>{% if (r.status or 'ativa') == 'estornada' %}estornada{% else %}ativa{% endif %}</td></tr>
           {% else %}
           <tr><td colspan="4">Nenhuma retirada registrada.</td></tr>
           {% endfor %}
@@ -59,7 +59,7 @@
         <table>
           <tr><th>Nº</th><th>Tomador</th><th>Serviço</th><th>Valor bruto</th></tr>
           {% for f in nfse %}
-          <tr><td>{{ f.numero }}</td><td>{{ f.tomador_nome }}</td><td>{{ f.descricao_servico }}</td><td>R$ {{ "%.2f"|format(f.valor_bruto) }}</td></tr>
+          <tr><td>{{ f.numero }}</td><td>{{ f.tomador_nome }}</td><td>{{ f.descricao_servico }}</td><td><span class="dinheiro">R$ {{ f.valor_bruto|brl }}</span></td></tr>
           {% else %}
           <tr><td colspan="4">Nenhuma NFS-e registrada.</td></tr>
           {% endfor %}

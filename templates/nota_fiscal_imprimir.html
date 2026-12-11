@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nota Fiscal nº {{ nota.numero }} - NK Serviços</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5">
   <style>
     @media print { .menu, .topo, .no-print { display: none !important; } .conteudo { padding: 0; } }
     .aviso { border: 3px solid #a00; color: #a00; padding: 12px; text-align: center; font-weight: bold; margin-bottom: 20px; }
@@ -53,10 +53,10 @@
         <table>
           <tr><th>Valor bruto</th><th>Alíquota ISS</th><th>Valor ISS</th><th>Valor líquido</th></tr>
           <tr>
-            <td>R$ {{ "%.2f"|format(nota.valor_bruto) }}</td>
+            <td><span class="dinheiro">R$ {{ nota.valor_bruto|brl }}</span></td>
             <td>{{ "%.2f"|format(nota.aliquota_iss) }}%</td>
-            <td>R$ {{ "%.2f"|format(nota.valor_iss) }}</td>
-            <td>R$ {{ "%.2f"|format(nota.valor_liquido) }}</td>
+            <td><span class="dinheiro">R$ {{ nota.valor_iss|brl }}</span></td>
+            <td><span class="dinheiro">R$ {{ nota.valor_liquido|brl }}</span></td>
           </tr>
         </table>
       </div>

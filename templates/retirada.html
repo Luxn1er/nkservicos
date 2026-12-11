@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Retirada para Obra - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5">
 </head>
 <body>
   <header class="topo">
@@ -60,7 +60,7 @@
         <table>
           <tr><th>Obra</th><th>Material</th><th>Quantidade</th><th>Custo unitário</th><th>Valor total</th><th>Status</th><th>Estornar</th></tr>
           {% for r in retiradas %}
-          <tr><td>{{ r.obra }}</td><td>{{ r.material }}</td><td>{{ r.quantidade }} {{ r.unidade }}</td><td>R$ {{ "%.2f"|format(r.custo_unitario) }}</td><td>R$ {{ "%.2f"|format(r.valor_total) }}</td><td>{% if (r.status or 'ativa') == 'estornada' %}estornada{% else %}ativa{% endif %}</td><td>{% if (r.status or 'ativa') == 'estornada' %}—{% else %}<form method="post" action="/retirada/{{ r.id }}/estornar" style="display: inline;" onsubmit="return confirm('Estornar esta retirada? O material volta para o estoque e o valor sai do gasto da obra.');"><button type="submit" class="btn-icone azul" title="Estornar retirada" aria-label="Estornar retirada"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg><span class="sr-only">Estornar</span></button></form>{% endif %}</td></tr>
+          <tr><td>{{ r.obra }}</td><td>{{ r.material }}</td><td>{{ r.quantidade }} {{ r.unidade }}</td><td><span class="dinheiro">R$ {{ r.custo_unitario|brl }}</span></td><td><span class="dinheiro">R$ {{ r.valor_total|brl }}</span></td><td>{% if (r.status or 'ativa') == 'estornada' %}estornada{% else %}ativa{% endif %}</td><td>{% if (r.status or 'ativa') == 'estornada' %}—{% else %}<form method="post" action="/retirada/{{ r.id }}/estornar" style="display: inline;" onsubmit="return confirm('Estornar esta retirada? O material volta para o estoque e o valor sai do gasto da obra.');"><button type="submit" class="btn-icone azul" title="Estornar retirada" aria-label="Estornar retirada"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg><span class="sr-only">Estornar</span></button></form>{% endif %}</td></tr>
           {% else %}
           <tr><td colspan="7">Nenhuma retirada ainda.</td></tr>
           {% endfor %}

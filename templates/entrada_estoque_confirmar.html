@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Confirmar Entrada no Estoque - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5">
 </head>
 <body>
   <header class="topo">
@@ -35,14 +35,14 @@
         <table>
           <tr><th>Material</th><td>{{ dados.material }}</td></tr>
           <tr><th>Quantidade da entrada</th><td>{{ dados.quantidade }} {{ dados.unidade }}</td></tr>
-          <tr><th>Custo unitário da entrada</th><td>R$ {{ "%.2f"|format(dados.custo_unitario) }}</td></tr>
-          <tr><th>Valor total da entrada</th><td>R$ {{ "%.2f"|format(dados.valor_total_entrada) }}</td></tr>
+          <tr><th>Custo unitário da entrada</th><td><span class="dinheiro">R$ {{ dados.custo_unitario|brl }}</span></td></tr>
+          <tr><th>Valor total da entrada</th><td><span class="dinheiro">R$ {{ dados.valor_total_entrada|brl }}</span></td></tr>
           <tr><th>Motivo / fornecedor</th><td>{{ dados.motivo or "—" }}</td></tr>
-          <tr><th>Estoque atual</th><td>{{ dados.estoque_atual }} {{ dados.unidade }} (custo médio R$ {{ "%.2f"|format(dados.custo_atual) }})</td></tr>
+          <tr><th>Estoque atual</th><td>{{ dados.estoque_atual }} {{ dados.unidade }} (custo médio <span class="dinheiro">R$ {{ dados.custo_atual|brl }}</span>)</td></tr>
           <tr><th><b>Novo total em estoque</b></th><td><b>{{ dados.nova_quantidade }} {{ dados.unidade }}</b></td></tr>
-          <tr><th><b>Novo custo médio</b></th><td><b>R$ {{ "%.2f"|format(dados.novo_custo_medio) }}</b></td></tr>
+          <tr><th><b>Novo custo médio</b></th><td><b><span class="dinheiro">R$ {{ dados.novo_custo_medio|brl }}</span></b></td></tr>
         </table>
-        <p style="padding: 15px; font-size: 15px; background: #fff8e1;"><b>Atenção:</b> vão entrar <b>{{ dados.quantidade }} {{ dados.unidade }} de {{ dados.material }}</b> no estoque, no valor total de <b>R$ {{ "%.2f"|format(dados.valor_total_entrada) }}</b>. O custo médio passa de R$ {{ "%.2f"|format(dados.custo_atual) }} para <b>R$ {{ "%.2f"|format(dados.novo_custo_medio) }}</b> (média ponderada entre o que já tinha e o que está entrando).</p>
+        <p style="padding: 15px; font-size: 15px; background: #fff8e1;"><b>Atenção:</b> vão entrar <b>{{ dados.quantidade }} {{ dados.unidade }} de {{ dados.material }}</b> no estoque, no valor total de <b><span class="dinheiro">R$ {{ dados.valor_total_entrada|brl }}</span></b>. O custo médio passa de <span class="dinheiro">R$ {{ dados.custo_atual|brl }}</span> para <b><span class="dinheiro">R$ {{ dados.novo_custo_medio|brl }}</span></b> (média ponderada entre o que já tinha e o que está entrando).</p>
         <div class="acoes-confirmar" style="padding: 0 15px 15px;">
           <form method="post" action="/materiais/entrada/confirmar">
             <input type="hidden" name="material_id" value="{{ dados.material_id }}">

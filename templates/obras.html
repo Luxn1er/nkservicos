@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Obras - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5">
 </head>
 <body>
   <header class="topo">
@@ -37,7 +37,7 @@
         <table>
           <tr><th>Obra</th><th>Cliente</th><th>Valor da obra</th><th>Gasto total</th><th>Saldo</th><th>Status</th></tr>
           {% for o in obras %}
-          <tr><td><a href="/obras/{{ o.id }}" style="color: #2f6fb2;">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td>R$ {{ "%.2f"|format(o.valor) }}</td><td>R$ {{ "%.2f"|format(o.financeiro.gasto_total) }}</td><td>R$ {{ "%.2f"|format(o.financeiro.saldo) }}</td><td>{{ o.status }}</td></tr>
+          <tr><td><a href="/obras/{{ o.id }}" style="color: #2f6fb2;">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td><span class="dinheiro">R$ {{ o.financeiro.gasto_total|brl }}</span></td><td><span class="dinheiro">R$ {{ o.financeiro.saldo|brl }}</span></td><td>{{ o.status }}</td></tr>
           {% endfor %}
         </table>
       </div>

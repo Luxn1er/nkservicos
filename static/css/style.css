@@ -154,3 +154,69 @@ img { max-width: 100%; height: auto; }
 .acoes-confirmar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .acoes-confirmar form { margin: 0; display: flex; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* ---- Celular: correcao de layout (tela ~360-480px) ----
+   Motivo: no print do celular a tabela de Obras cortava a coluna
+   Saldo, o "R$" separava do numero, o menu cortava os itens e o
+   layout ficava apertado. Desktop nao muda: tudo aqui so vale
+   ate 768px (e o bloco mais estreito, ate 480px). */
+
+/* Valores em dinheiro: nunca quebram no meio ("R$" de um lado,
+   numero do outro) e ficam alinhados a direita na tabela. */
+.dinheiro { white-space: nowrap; font-variant-numeric: tabular-nums; }
+table td:has(.dinheiro) { text-align: right; white-space: nowrap; }
+table th { white-space: nowrap; }
+
+@media (max-width: 768px) {
+  /* Tabela: rola dentro do painel, sem estourar a pagina; a
+     primeira coluna (nome da obra/material) fica fixa na
+     esquerda enquanto rola para ver as colunas de valores. */
+  .painel { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+  .painel table th:first-child, .painel table td:first-child {
+    position: sticky; left: 0; background: #fff; z-index: 1;
+    box-shadow: 1px 0 0 #eee; max-width: 140px;
+  }
+  .painel table th:first-child { background: #fff; }
+  .painel table td:first-child { overflow-wrap: break-word; }
+  table th, table td { padding: 8px; font-size: 13px; }
+  table td:has(.dinheiro) { font-size: 13px; }
+
+  /* Cards de faturamento: valor grande nao estoura o card. */
+  .card .numero { font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .titulo, .card .rodape { font-size: 13px; }
+
+  /* Aviso amarelo (dados de teste) e textos: cabem na tela. */
+  .conteudo p { overflow-wrap: break-word; line-height: 1.5; }
+}
+
+@media (max-width: 480px) {
+  /* Topo: logo menor, nome do usuario e Sair cabem sem sobrepor. */
+  .topo { padding: 6px 10px; gap: 4px; }
+  .topo .logo img { height: 32px; width: 32px; }
+  .topo .usuario { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 65vw; }
+  .topo .usuario a { margin-left: 6px; }
+
+  /* Menu: em vez de rolar para o lado cortando os itens
+     ("Retira..."), quebra em varias linhas e mostra tudo. */
+  .menu { flex-wrap: wrap; overflow-x: visible; }
+  .menu a { flex: 1 1 auto; text-align: center; padding: 10px 8px; font-size: 13px; }
+  .menu a.ativo { border-bottom: 3px solid #2f6fb2; }
+
+  /* Conteudo mais folgado e botoes/campos em largura total. */
+  .conteudo { padding: 12px; }
+  .conteudo h1 { font-size: 19px; margin-bottom: 12px; }
+  .conteudo h2, .painel h2 { font-size: 14px; }
+  .filtro input, .filtro select { flex: 1 1 100%; width: 100%; }
+  .filtro button:not(.btn-icone) { width: 100%; }
+  .acoes-confirmar { flex-direction: column; align-items: stretch; }
+  .acoes-confirmar .btn-confirmar, .acoes-confirmar .btn-cancelar { width: 100%; }
+  .acoes-confirmar form { display: block; }
+
+  /* Login: caixa cabe com folga na tela estreita. */
+  .login-caixa { padding: 20px 16px; }
+
+  /* Tabelas: primeira coluna um pouco mais estreita para
+     sobrar espaco para os valores. */
+  .painel table th:first-child, .painel table td:first-child { max-width: 110px; }
+  table { min-width: 520px; }
+}
