@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nota Fiscal (NFS-e) - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=8">
 </head>
 <body>
   <header class="topo">
@@ -38,6 +38,9 @@
       <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>{{ erro }}</b></div>
       {% endif %}
       <div class="painel" style="margin-bottom: 20px;">
+        {% if not obras %}
+        <p>Nenhuma obra cadastrada ainda. Cadastre um cliente e uma obra antes de preparar a nota fiscal. <a class="link-suave" href="/obras/nova">Cadastrar obra</a></p>
+        {% else %}
         <form method="post" action="/nota-fiscal" class="filtro" style="flex-wrap: wrap;">
           <select name="obra" required>
             <option value="">Escolha a obra</option>
@@ -55,6 +58,7 @@
           </select>
           <button type="submit" class="btn-icone" title="Emitir nota fiscal" aria-label="Emitir nota fiscal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg><span class="sr-only">Emitir nota fiscal</span></button>
         </form>
+        {% endif %}
         <p style="padding: 0 15px 12px; font-size: 13px;">Alíquota de ISS padrão: {{ "%.2f"|format(aliquota_padrao) }}% — <b>alíquota a confirmar com o contador da NK — não usar como valor fiscal definitivo</b>. O ISS é calculado como valor bruto × alíquota, e o valor líquido é o valor bruto menos o ISS.</p>
       </div>
       <div class="painel">

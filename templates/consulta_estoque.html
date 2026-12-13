@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Consulta Estoque - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=8">
 </head>
 <body>
   <header class="topo">
@@ -32,7 +32,7 @@
     </nav>
     <main class="conteudo">
       <h1>Consulta Estoque</h1>
-      <p class="subtitulo"><span class="badge-teste">Dados de exemplo</span> Valor total em tela: <b><span class="dinheiro">R$ {{ total|brl }}</span></b></p>
+      <p class="subtitulo">Valor total em tela: <b><span class="dinheiro">R$ {{ total|brl }}</span></b></p>
       {% if erro %}
       <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>{{ erro }}</b></div>
       {% endif %}
@@ -49,6 +49,9 @@
       </div>
       <div class="painel" style="margin-bottom: 20px;">
         <h2>Dar entrada no estoque</h2>
+        {% if not materiais %}
+        <p>Nenhum material no estoque ainda. Um material novo entra no estoque ao receber uma <a class="link-suave" href="/ordem-compra">ordem de compra</a> de material aprovada pelo Financeiro.</p>
+        {% else %}
         <form method="post" action="/materiais/entrada" class="filtro" style="flex-wrap: wrap;">
           <select name="material_id" required>
             <option value="">Escolha o material</option>
@@ -59,6 +62,7 @@
           <input type="text" name="motivo" placeholder="Motivo / fornecedor (opcional)">
           <button type="submit">Dar entrada</button>
         </form>
+        {% endif %}
       </div>
       <div class="painel">
         <table>
@@ -66,7 +70,7 @@
           {% for i in itens %}
           <tr><td>{{ i.material }}</td><td>{{ i.quantidade }}</td><td>{{ i.unidade }}</td><td><span class="dinheiro">R$ {{ i.custo_medio|brl }}</span></td><td><span class="dinheiro">R$ {{ i.valor_total|brl }}</span></td><td>{% if i.baixo %}⚠️ Estoque baixo{% else %}OK{% endif %}</td><td><form method="post" action="/materiais/{{ i.id }}/minimo" style="display: flex; gap: 5px; align-items: center;"><input type="number" min="0" step="1" name="minimo" value="{{ i.minimo }}" style="width: 70px; padding: 6px; border: 1px solid #ccc; border-radius: 3px;"><button type="submit" class="btn-mini">Salvar</button></form></td></tr>
           {% else %}
-          <tr><td colspan="7">Nenhum material encontrado.</td></tr>
+          <tr><td colspan="7">{% if busca or somente_baixo %}Nenhum material encontrado para esse filtro.{% else %}Nenhum material no estoque ainda.{% endif %}</td></tr>
           {% endfor %}
         </table>
       </div>

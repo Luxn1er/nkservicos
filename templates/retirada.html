@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Retirada para Obra - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=8">
 </head>
 <body>
   <header class="topo">
@@ -43,6 +43,11 @@
       <div class="painel" style="margin-bottom: 20px; color: #a00;"><b>Retirada não encontrada.</b></div>
       {% endif %}
       <div class="painel" style="margin-bottom: 20px;">
+        {% if not obras or not materiais %}
+        <p>Para retirar material, primeiro precisa ter {% if not obras and not materiais %}uma obra cadastrada e material no estoque{% elif not obras %}uma obra cadastrada{% else %}material no estoque{% endif %}.
+        {% if not obras %}<a class="link-suave" href="/obras/nova">Cadastrar obra</a>{% endif %}
+        {% if not materiais %}<a class="link-suave" href="/ordem-compra">Abrir ordem de compra</a>{% endif %}</p>
+        {% else %}
         <form method="post" action="/retirada" class="filtro" style="flex-wrap: wrap;">
           <select name="obra" required>
             <option value="">Escolha a obra</option>
@@ -55,6 +60,7 @@
           <input type="number" min="1" step="1" name="quantidade" placeholder="Quantidade" required>
           <button type="submit">Retirar material</button>
         </form>
+        {% endif %}
       </div>
       <div class="painel">
         <h2>Retiradas feitas</h2>

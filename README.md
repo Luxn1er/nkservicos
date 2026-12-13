@@ -22,7 +22,7 @@ sistema-python/
     ├── obra_detalhe.html   # Detalhe da obra: financeiro, retiradas, ordens de compra e NFS-e
     ├── obra_nova.html      # Cadastrar nova obra a partir de um cliente
     ├── clientes.html       # Cadastrar e listar clientes
-    ├── consulta_estoque.html # Busca no estoque, custo médio, valor total e alerta de estoque baixo; cadastro de material novo, entrada manual no estoque e edição do mínimo
+    ├── consulta_estoque.html # Busca no estoque, custo médio, valor total e alerta de estoque baixo; entrada manual no estoque e edição do mínimo
     ├── entrada_estoque_confirmar.html # Tela de confirmação da entrada manual no estoque
     ├── nota_fiscal.html    # Emitir NFS-e (serviço) e listar as notas fiscais
     ├── nota_fiscal_imprimir.html # Impressão da NFS-e, com aviso de documento interno
@@ -40,8 +40,11 @@ O login agora é de verdade, com vários usuários guardados no banco
 (tabela `usuarios`). A senha de cada usuário fica guardada com hash
 (`werkzeug.security`, que já vem com o Flask) — nunca em texto no
 banco nem no código. Na primeira vez que o sistema roda, ele cria o
-administrador inicial: usuário `admin` (troque a senha depois do primeiro acesso), nome
-Pedro Sena. **Troque essa senha logo depois do primeiro acesso** na página
+administrador inicial: usuário `admin`, nome Pedro Sena. A senha inicial
+não fica no código: vem da variável de ambiente `ADMIN_INITIAL_PASSWORD`
+(defina na Render, em Environment, sem mandar por chat). Sem essa variável,
+o sistema gera uma senha aleatória e imprime uma única vez no log de
+inicialização. Banco que já tem usuários não é afetado. **Troque essa senha logo depois do primeiro acesso** na página
 **Usuários** (só o administrador troca senhas) e crie usuários
 reais para a equipe da NK.
 
@@ -121,9 +124,8 @@ A página **Clientes** (`/clientes`) cadastra clientes (nome, CPF/CNPJ,
 telefone e endereço) e lista os já cadastrados. Cada cliente vira uma
 obra: em **Cadastro** (`/obras/nova`) escolhe-se o cliente, o nome da
 obra, o valor e o status. A obra nova aparece na lista de **Obras** e
-na barra de obras do menu lateral. Os clientes de teste ("Cliente
-Teste 1" a "Cliente Teste 5") são falsos, só para testar o sistema —
-trocar pelos clientes reais da NK Serviços.
+na barra de obras do menu lateral. O sistema começa sem nenhum cliente
+nem obra: cadastre primeiro o cliente real e depois a obra dele.
 
 Ao cadastrar a obra já dá para **adicionar materiais do estoque**
 (seção opcional, com linhas de material + quantidade: cada linha vira
@@ -232,43 +234,40 @@ O gasto base já inclui as retiradas — a retirada soma no gasto da obra
 na hora — por isso as retiradas não são somadas de novo no total.
 Clicando numa obra abre o detalhe dela (`/obras/<id>`), com o
 detalhamento do financeiro, as retiradas e as NFS-e
-daquela obra. Os valores e gastos iniciais das obras de exemplo são só
-exemplos, não dados reais da NK.
+daquela obra.
 
 ## Banco de dados (SQLite)
 
-O sistema agora salva tudo num banco de dados SQLite, e não mais só na
-memória. Na primeira vez que rodar o `python app.py`, ele cria sozinho o
-arquivo `nk_servicos.db` na mesma pasta do `app.py` e já preenche com
-**dados de teste (falsos)**, só para testar o sistema no ar — nada
-disso é dado real da NK Serviços:
+O sistema salva tudo num banco de dados SQLite, e não só na memória.
+Na primeira vez que rodar o `python app.py`, ele cria sozinho o arquivo
+`nk_servicos.db` **vazio, pronto para os dados reais da NK**: só o
+usuário administrador inicial é criado (ver "Usuários e login" acima).
+Não há nenhum cliente, obra, material, retirada, ordem de compra, nota
+fiscal ou histórico de teste — todas as tabelas começam zeradas e as
+telas mostram mensagens de "nenhum ... ainda" até os primeiros
+cadastros reais serem feitos.
 
-- 5 clientes de teste ("Cliente Teste 1" a "Cliente Teste 5")
-- 4 obras de teste (3 em andamento e 1 concluída)
-- 10 materiais de estoque (2 com estoque baixo: Conector RJ45 e Disjuntor)
-- 4 retiradas de teste
-- 3 NFS-e de teste (faturamento total: bruto R$ 20.500,00, ISS R$ 1.025,00, líquido R$ 19.475,00)
-- 4 ordens de compra de teste (tipos material, serviços e gasolina; 1 pendente e 3 recebidas)
+Os dados fake antigos (das versões de teste) foram zerados em
+12/12/2026: o seed foi removido e, num banco que já existia com esses
+registros falsos, uma limpeza única apaga só os registros fake antigos
+(clientes/obras/materiais/retiradas/ordens/NFS-e do seed), preservando
+todos os usuários e qualquer outro registro. A limpeza roda uma única
+vez (marcada na tabela `sistema_meta`) e nunca mais apaga nada — o que
+for cadastrado depois é dado real e fica.
 
-Os números são coerentes entre si: as quantidades do estoque já são
-as finais (depois das retiradas e da ordem de Tinta recebida) e o
-gasto base de cada obra já inclui o valor das retiradas dela. O
-Histórico começa vazio — ele só registra o que for feito depois.
-
-Depois disso, retiradas e ordens de compra criadas ficam gravadas
-e continuam lá mesmo depois de fechar e abrir o sistema de novo.
-O seed só roda quando o banco está vazio: reiniciar o sistema
-**não** duplica os dados de teste.
-
-Para começar do zero (apagar tudo e voltar aos dados de teste), é só
-apagar o arquivo `nk_servicos.db` e rodar o `python app.py` de novo.
-Não apague esse arquivo sem querer: é nele que ficam os dados.
+Depois dos primeiros cadastros, tudo fica gravado e continua lá mesmo
+depois de fechar e abrir o sistema de novo. **Não apague o arquivo
+`nk_servicos.db` sem querer**: é nele que ficam os dados reais. Se o
+arquivo for apagado, o sistema recria um banco vazio, só com o admin
+inicial, e os dados reais se perdem.
 
 Na Render, o caminho do banco vem da variável de ambiente
 `DATABASE_PATH` (`/var/data/nk_servicos.db`, no disco persistente);
-localmente, sem essa variável, o sistema usa o `nk_servicos.db` da
-pasta do `app.py`. A porta também vem de variável de ambiente
-(`PORT`); sem ela, vale 5000.
+sem essa variável, na Render o sistema usa `/var/data/nk_servicos.db`
+mesmo assim, para o banco não ficar na pasta do app (que é apagada a
+cada deploy). Localmente, sem a variável, o sistema usa o
+`nk_servicos.db` da pasta do `app.py`. A porta também vem de variável
+de ambiente (`PORT`); sem ela, vale 5000.
 
 ## Nota Fiscal de Serviço (NFS-e)
 
@@ -290,12 +289,13 @@ impressão (`/nota-fiscal/<número>`) traz o aviso
 "DOCUMENTO INTERNO — NÃO É UMA NFS-e AUTORIZADA PELA
 PREFEITURA/SEFAZ".
 
-**Importante:** este módulo prepara a nota, mas não autoriza uma
-NFS-e de verdade. Não há número oficial, chave de acesso nem
-protocolo de autorização. Para emitir uma NFS-e válida, a NK precisa
-do certificado digital da empresa e de um emissor/integração
-autorizado (prefeitura/SEFAZ). A nota fiscal é separada da saída
-de material, que é registrada pela retirada.
+**Importante — pendente:** este módulo prepara a nota, mas não
+autoriza uma NFS-e de verdade. Não há número oficial, chave de acesso
+nem protocolo de autorização. A integração com o emissor autorizado
+(Emissor Nacional, com o certificado digital da NK) continua
+**pendente** e é o único módulo que ainda não está pronto para uso
+real. A nota fiscal é separada da saída de material, que é registrada
+pela retirada.
 
 ## Faturamento
 
@@ -337,18 +337,26 @@ Postgres fica para depois, se um dia a NK precisar.
    disco e a variável `DATABASE_PATH` nas configurações.
 3. A variável `SECRET_KEY` já é gerada pelo `render.yaml`. Se criar
    o serviço na mão, defina uma `SECRET_KEY` com um valor secreto
-   qualquer nas configurações do serviço (Environment).
+   qualquer nas configurações do serviço (Environment). Ela assina o
+   cookie de login — sem ela, o sistema gera uma chave aleatória a
+   cada início (seguro, mas todo mundo loga de novo a cada reinício).
+   Nunca use uma chave que já apareceu em código, chat ou print.
 4. Depois do primeiro deploy, abra a URL `*.onrender.com` do serviço
-   e entre com o login inicial **admin** com a senha inicial definida no código. **Troque essa
-   senha na página Usuários** e crie os usuários reais da NK.
+   e entre com o login inicial **admin** usando a senha da variável
+   `ADMIN_INITIAL_PASSWORD` (defina em Environment antes do primeiro
+   deploy; sem ela, a senha aleatória aparece uma única vez nos logs).
+   **Troque essa senha na página Usuários** e crie os usuários reais da NK.
 5. Para usar o domínio próprio, no serviço clique em **Settings >
    Custom Domain** e adicione **nkservicos.com** (já registrado),
    seguindo as instruções de DNS que a Render mostrar.
 
-Os dados de teste (falsos) são criados na primeira execução, como
-acontece localmente. Para começar do zero na Render, apague o
-arquivo do banco no disco persistente (ou recrie o disco) e reinicie
-o serviço — o banco é recriado com os dados de teste.
+Na primeira execução o banco nasce vazio, só com o admin inicial,
+pronto para os dados reais — nenhum dado de teste é criado. Num banco
+que já existia com os dados fake antigos, a limpeza única descrita em
+"Banco de dados (SQLite)" zera esses registros na primeira subida desta
+versão, preservando os usuários. Não apague o banco do disco
+persistente depois que os dados reais começarem: apagar o arquivo
+recria um banco vazio e perde os dados reais.
 
 ## Como criar no VS Code
 
@@ -362,4 +370,4 @@ python app.py
 
 Depois abra http://127.0.0.1:5000
 
-Login inicial: usuário `admin` (trocar a senha depois do primeiro acesso, na página Usuários — só o admin troca senhas; não deixe a senha inicial anotada no README)
+Login inicial: usuário `admin`, com a senha da variável de ambiente `ADMIN_INITIAL_PASSWORD` (sem ela, uma senha aleatória é impressa uma única vez no terminal/log na primeira execução). Troque a senha depois do primeiro acesso, na página Usuários — só o admin troca senhas; nunca anote a senha no README nem no código.

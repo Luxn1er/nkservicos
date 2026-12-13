@@ -185,7 +185,7 @@ table th { white-space: nowrap; }
   .card .numero { font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .card .titulo, .card .rodape { font-size: 13px; }
 
-  /* Aviso amarelo (dados de teste) e textos: cabem na tela. */
+  /* Textos longos: cabem na tela sem estourar. */
   .conteudo p { overflow-wrap: break-word; line-height: 1.5; }
 }
 
@@ -318,13 +318,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #86efac; border-c
 .btn-mini { background: var(--green); color: #fff; border: none; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; }
 .btn-mini:hover { background: #166534; }
 
-/* Acoes de pagina, selo de teste e textos curtos. */
+/* Acoes de pagina e textos curtos. */
 .barra-pagina { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 .btn-acao { display: inline-flex; align-items: center; gap: 6px; background: var(--green); color: #fff !important; font-weight: 700; font-size: 14px; padding: 9px 16px; border-radius: 999px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15); }
 .btn-acao:hover { background: #166534; text-decoration: none; }
 .link-suave { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 999px; background: #f1f5f9; color: var(--slate) !important; font-size: 14px; font-weight: 600; }
 .link-suave:hover { background: var(--green-soft); color: var(--green-dark) !important; text-decoration: none; }
-.badge-teste { display: inline-block; font-size: 12px; font-weight: 600; color: #92400e; background: #fef3c7; border: 1px solid #fde68a; border-radius: 999px; padding: 4px 10px; margin-bottom: 16px; }
 .subtitulo { font-size: 14px; color: var(--muted); margin-bottom: 16px; }
 .nota-rodape { margin-top: 14px; font-size: 13px; color: var(--muted); }
 .aviso-interno { display: inline-block; font-size: 13px; font-weight: 600; color: #991b1b; background: #fee2e2; border-radius: 999px; padding: 6px 12px; margin-bottom: 16px; }

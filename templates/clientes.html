@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Clientes - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=8">
 </head>
 <body>
   <header class="topo">
@@ -48,6 +48,8 @@
           <tr><th>Nome</th><th>CPF / CNPJ</th><th>Telefone</th><th>Endereço</th></tr>
           {% for c in clientes %}
           <tr><td>{{ c.nome }}</td><td>{{ c.documento }}</td><td>{{ c.telefone }}</td><td>{{ c.endereco }}</td></tr>
+          {% else %}
+          <tr><td colspan="4">Nenhum cliente cadastrado ainda. Cadastre o primeiro cliente no formulário acima.</td></tr>
           {% endfor %}
         </table>
       </div>

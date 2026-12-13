@@ -15,6 +15,10 @@ services:
       # configurações do serviço (Environment), sem commitar no código.
       - key: SECRET_KEY
         generateValue: true
+      # Senha inicial do admin, usada SO se o banco estiver vazio.
+      # Defina um valor forte em Environment; nunca commite a senha.
+      - key: ADMIN_INITIAL_PASSWORD
+        sync: false
     disk:
       name: nk-servicos-dados
       mountPath: /var/data

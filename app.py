@@ -3,19 +3,27 @@
 # Para rodar: pip install -r requirements.txt
 #            python app.py
 #            abrir http://127.0.0.1:5000
-# Login inicial: usuario admin (senha inicial definida no seed, guardada com hash no banco)
-# O admin deve trocar essa senha em /usuarios (so o admin troca senhas) e criar usuarios reais la.
+# Login inicial: usuario admin. A senha inicial NAO fica no codigo:
+# vem da variavel de ambiente ADMIN_INITIAL_PASSWORD (definir na Render,
+# em Environment, sem mandar por chat). Se a variavel nao existir e o
+# banco estiver vazio, o sistema gera uma senha aleatoria e imprime uma
+# unica vez no log de inicializacao. Banco que ja tem usuarios nao e
+# afetado. O admin troca senhas em /usuarios (so o admin troca senhas).
 # Depois do login, a tela inicial é Obras.
 #
 # Banco de dados: SQLite (biblioteca padrao do Python, sem instalar nada a mais).
 # Na primeira vez que o app.py roda, ele cria o arquivo nk_servicos.db
-# na mesma pasta e preenche com os dados de exemplo. Depois disso, tudo
-# que for criado (ordem de compra, retirada) fica salvo no arquivo e nao
-# se perde quando o sistema fecha ou reinicia.
+# vazio, so com o usuario admin inicial: nenhum cliente, obra, material,
+# retirada, ordem de compra ou nota fiscal de teste e criado. O sistema
+# comeca pronto para os dados reais da NK. Depois disso, tudo que for
+# criado fica salvo no arquivo e nao se perde quando o sistema fecha
+# ou reinicia.
 
 import io
 import os
 import re
+import secrets
+import shutil
 import sqlite3
 from datetime import date, datetime
 
@@ -37,16 +45,61 @@ def formatar_brl(valor):
     except (TypeError, ValueError):
         return valor
     return texto.replace(",", "X").replace(".", ",").replace("X", ".")
-# Na Render, defina SECRET_KEY como variável de ambiente (um valor
-# secreto qualquer). Localmente, vale o valor padrão abaixo.
-app.secret_key = os.environ.get("SECRET_KEY", "troque-esta-chave-depois")
+# SECRET_KEY assina o cookie de login: quem conhece a chave forja uma
+# sessao de admin SEM senha (o login e so o cookie assinado). Por isso
+# NAO existe chave fixa no codigo: na Render, defina SECRET_KEY como
+# variavel de ambiente (valor secreto qualquer, nunca no chat/repo).
+# Sem a variavel, gera uma aleatoria a cada inicio — segura, mas todo
+# mundo precisa logar de novo quando o servico reinicia.
+app.secret_key = os.environ.get("SECRET_KEY")
+if not app.secret_key:
+    app.secret_key = secrets.token_hex(32)
+    print("[NK] SECRET_KEY nao definida: usando chave aleatoria desta "
+          "execucao (sessoes caem a cada reinicio). Defina SECRET_KEY "
+          "em Environment na Render.", flush=True)
 
-# Arquivo do banco: na Render, o caminho vem da variável de ambiente
-# DATABASE_PATH e aponta para o disco persistente (/var/data/...).
-# Localmente, sem essa variável, usa nk_servicos.db na mesma pasta
-# do app.py, como sempre foi.
+# Arquivo do banco: na Render ele PRECISA ficar no disco persistente
+# (/var/data), senão cada reinício/deploy apaga o banco e o sistema
+# renasce só com o admin e as tabelas vazias (foi o que aconteceu em
+# 12/12/2026: os usuários cadastrados sumiram).
+# Ordem de escolha do caminho:
+#   1. DATABASE_PATH, se a variável estiver definida;
+#   2. na Render (variável RENDER presente) ou com o disco montado em
+#      /var/data, usa /var/data/nk_servicos.db mesmo sem DATABASE_PATH
+#      — serviço criado na mão no painel pode não ter a variável;
+#   3. localmente, nk_servicos.db na mesma pasta do app.py.
 PASTA = os.path.dirname(os.path.abspath(__file__))
-BANCO = os.environ.get("DATABASE_PATH", os.path.join(PASTA, "nk_servicos.db"))
+BANCO_LOCAL = os.path.join(PASTA, "nk_servicos.db")
+
+
+def _resolver_banco():
+    explicito = os.environ.get("DATABASE_PATH")
+    if explicito:
+        return explicito
+    disco = os.environ.get("RENDER_DISK_PATH", "/var/data")
+    if os.environ.get("RENDER") or os.path.isdir(disco):
+        return os.path.join(disco, "nk_servicos.db")
+    return BANCO_LOCAL
+
+
+BANCO = _resolver_banco()
+# Aparece nos logs da Render: dá pra confirmar onde o banco está.
+print(f"[NK] Banco de dados em: {BANCO}", flush=True)
+
+
+def _migrar_banco_antigo():
+    """Se o banco passou a morar no disco persistente e lá ainda não
+    existe arquivo, copia o banco antigo da pasta do app (se houver)
+    para não perder o que já estava cadastrado."""
+    if os.path.abspath(BANCO) == os.path.abspath(BANCO_LOCAL):
+        return
+    if os.path.exists(BANCO) or not os.path.exists(BANCO_LOCAL):
+        return
+    pasta_banco = os.path.dirname(BANCO)
+    if pasta_banco:
+        os.makedirs(pasta_banco, exist_ok=True)
+    shutil.copyfile(BANCO_LOCAL, BANCO)
+    print(f"[NK] Banco antigo copiado de {BANCO_LOCAL} para {BANCO}", flush=True)
 
 # Emitente fixo da NFS-e (dados fornecidos pelo lunier)
 EMITENTE_NOME = "NK Serviços — Engenharia e Telecomunicações"
@@ -97,79 +150,54 @@ def normalizar_ordem(ordem):
         ordem["tipo_exibir"] = "Outros"
     return ordem
 
-# DADOS DE TESTE (falsos) - servem so para testar o sistema no ar.
-# Nao sao clientes, obras, materiais ou notas reais da NK Servicos.
-# Trocar tudo pelos dados reais da NK antes de usar o sistema de verdade.
-# Coerencia do conjunto: as quantidades do estoque ja sao as finais,
-# depois das retiradas e dos recebimentos de ordem de compra abaixo;
-# o gasto base de cada obra ja inclui o valor das retiradas dela.
-# Clientes de teste
-CLIENTES_EXEMPLO = [
-    ("Cliente Teste 1", "00.000.000/0001-01", "(92) 99999-0001", "Rua Teste, 1 — Manaus - AM"),
-    ("Cliente Teste 2", "00.000.000/0001-02", "(92) 99999-0002", "Av. Teste, 2 — Manaus - AM"),
-    ("Cliente Teste 3", "000.000.000-03", "(92) 99999-0003", "Rua Teste, 3 — Manaus - AM"),
-    ("Cliente Teste 4", "00.000.000/0001-04", "(92) 99999-0004", "Av. Teste, 4 — Manaus - AM"),
-    ("Cliente Teste 5", "000.000.000-05", "(92) 99999-0005", "Rua Teste, 5 — Manaus - AM"),
+# LIMPEZA UNICA DOS DADOS FAKE ANTIGOS (12/12/2026).
+# Ate aqui o sistema nascia com clientes/obras/materiais/retiradas/
+# ordens/NFS-e falsos de teste. O lunier pediu para zerar tudo e
+# comecar com dados reais, entao o seed foi removido: banco novo nasce
+# vazio, so com o admin. As listas abaixo NAO sao inseridas em lugar
+# nenhum; elas so identificam os registros falsos antigos para a
+# limpeza unica em criar_banco() apagar esses registros de um banco
+# que ja existe (ex.: o banco ao vivo na Render). A limpeza roda uma
+# unica vez, marcada em sistema_meta, preserva todos os usuarios e
+# qualquer registro que nao seja exatamente um desses fakes antigos.
+# Depois da limpeza, cadastrar um material chamado "Cimento" (por
+# exemplo) e dado real e nunca mais e apagado por esta limpeza.
+FAKE_CLIENTES_ANTIGOS = [
+    ("Cliente Teste 1", "00.000.000/0001-01"),
+    ("Cliente Teste 2", "00.000.000/0001-02"),
+    ("Cliente Teste 3", "000.000.000-03"),
+    ("Cliente Teste 4", "00.000.000/0001-04"),
+    ("Cliente Teste 5", "000.000.000-05"),
 ]
-# Obras de teste (id, cliente, nome, valor, gasto base, status).
-# O gasto base ja inclui as retiradas da obra (ver RETIRADAS_EXEMPLO).
-OBRAS_EXEMPLO = [
-    (1, "Cliente Teste 1", "Obra Residencial Centro", 150000.00, 45200.00, "Em andamento"),
-    (2, "Cliente Teste 2", "Obra Comercial Manaus", 220000.00, 80300.00, "Em andamento"),
-    (3, "Cliente Teste 3", "Obra Teste — Rede Fibra Bairro Novo", 85000.00, 12000.00, "Em andamento"),
-    (4, "Cliente Teste 4", "Obra Teste — Reforma Escritório", 60000.00, 60000.00, "Concluída"),
+FAKE_OBRAS_ANTIGAS = [
+    (1, "Obra Residencial Centro", "Cliente Teste 1"),
+    (2, "Obra Comercial Manaus", "Cliente Teste 2"),
+    (3, "Obra Teste — Rede Fibra Bairro Novo", "Cliente Teste 3"),
+    (4, "Obra Teste — Reforma Escritório", "Cliente Teste 4"),
 ]
-# Retiradas de teste (id, obra, material, quantidade, unidade,
-# custo unitario, valor total, status, numero da nota gerada).
-# Estoque antes -> depois: Tijolo 550 -> 500; Areia 100 -> 90;
-# Cabo UTP 10 -> 8; Fibra optica 5 -> 3.
-RETIRADAS_EXEMPLO = [
-    (1, "Obra Residencial Centro", "Tijolo", 50, "un", 0.90, 45.00, "ativa", None),
-    (2, "Obra Residencial Centro", "Areia", 10, "m3", 8.50, 85.00, "ativa", None),
-    (3, "Obra Comercial Manaus", "Cabo UTP", 2, "caixas", 320.00, 640.00, "ativa", None),
-    (4, "Obra Comercial Manaus", "Fibra optica", 2, "bobinas", 450.00, 900.00, "ativa", None),
+FAKE_RETIRADAS_ANTIGAS = [
+    (1, "Obra Residencial Centro", "Tijolo"),
+    (2, "Obra Residencial Centro", "Areia"),
+    (3, "Obra Comercial Manaus", "Cabo UTP"),
+    (4, "Obra Comercial Manaus", "Fibra optica"),
 ]
-# Ordens de compra de teste (numero, fornecedor, material, quantidade,
-# valor, status, data, obra, tipo, especificacao). A ordem nº 2 (Tinta,
-# 10 latas) ja foi recebida: o estoque de Tinta (20 latas) ja inclui
-# essas 10 (10 que ja tinha + 10 recebidas). As de tipo "outros"
-# nao entram no estoque, mesmo recebidas.
-ORDENS_EXEMPLO = [
-    (1, "Fornecedor Teste 1", "Cimento", "20 sacos", 660.00, "Pendente", "2026-12-10", "", "material", ""),
-    (2, "Fornecedor Teste 2", "Tinta", "10 latas", 550.00, "Recebida", "2026-12-05", "Obra Residencial Centro", "material", ""),
-    (3, "Fornecedor Teste 3", "Instalação de antena (serviço)", "1 serviço", 800.00, "Recebida", "2026-12-03", "Obra Comercial Manaus", "outros", "serviços"),
-    (4, "Fornecedor Teste 1", "Gasolina", "50 litros", 300.00, "Recebida", "2026-12-09", "", "outros", "gasolina"),
+FAKE_ORDENS_ANTIGAS = [
+    (1, "Fornecedor Teste 1", "Cimento"),
+    (2, "Fornecedor Teste 2", "Tinta"),
+    (3, "Fornecedor Teste 3", "Instalação de antena (serviço)"),
+    (4, "Fornecedor Teste 1", "Gasolina"),
 ]
-# NFS-e de teste (numero, data, obra, tomador, documento, endereco,
-# servico, valor bruto, aliquota ISS, valor ISS, valor liquido, status).
-# ISS de 5% em todas. Faturamento total: bruto R$ 20.500,00,
-# ISS R$ 1.025,00, liquido R$ 19.475,00 (nov/2026: R$ 12.000,00;
-# dez/2026: R$ 8.500,00).
-NFSE_EXEMPLO = [
-    (1, "2026-12-05", "Obra Residencial Centro", "Cliente Teste 1", "00.000.000/0001-01",
-     "Rua Teste, 1 — Manaus - AM", "Instalação de rede de fibra óptica (teste)",
-     5000.00, 5.0, 250.00, 4750.00, "Emitida internamente"),
-    (2, "2026-11-20", "Obra Comercial Manaus", "Cliente Teste 2", "00.000.000/0001-02",
-     "Av. Teste, 2 — Manaus - AM", "Manutenção de rede e cabeamento (teste)",
-     12000.00, 5.0, 600.00, 11400.00, "Emitida internamente"),
-    (3, "2026-12-08", "Obra Teste — Rede Fibra Bairro Novo", "Cliente Teste 3", "000.000.000-03",
-     "Rua Teste, 3 — Manaus - AM", "Instalação de internet e telefonia (teste)",
-     3500.00, 5.0, 175.00, 3325.00, "Emitida internamente"),
+FAKE_NFSE_ANTIGAS = [
+    (1, "Cliente Teste 1", "Instalação de rede de fibra óptica (teste)"),
+    (2, "Cliente Teste 2", "Manutenção de rede e cabeamento (teste)"),
+    (3, "Cliente Teste 3", "Instalação de internet e telefonia (teste)"),
 ]
-# Estoque de teste - quantidades FINAIS, ja descontadas as retiradas
-# e somada a ordem de Tinta recebida (ver comentarios acima).
-# Estoque baixo (quantidade <= minimo): Conector RJ45 e Disjuntor.
-ESTOQUE_EXEMPLO = [
-    ("Cimento", 15, "sacos", 33.00, 10),
-    ("Areia", 90, "m3", 8.50, 20),
-    ("Tijolo", 500, "un", 0.90, 200),
-    ("Cabo UTP", 8, "caixas", 320.00, 5),
-    ("Fibra optica", 3, "bobinas", 450.00, 2),
-    ("Conector RJ45", 2, "pacotes", 45.00, 5),
-    ("Tinta", 20, "latas", 55.00, 10),
-    ("Vergalhão", 40, "barras", 28.00, 15),
-    ("Eletroduto", 60, "un", 12.50, 20),
-    ("Disjuntor", 4, "un", 38.00, 10),
+# Estoque falso antigo: os 10 materiais do seed. Na limpeza unica eles
+# saem pelo nome, porque o estoque inteiro era fake antes dos dados
+# reais. A marca em sistema_meta garante que isso nao se repete.
+FAKE_MATERIAIS_ANTIGOS = [
+    "Cimento", "Areia", "Tijolo", "Cabo UTP", "Fibra optica",
+    "Conector RJ45", "Tinta", "Vergalhão", "Eletroduto", "Disjuntor",
 ]
 
 
@@ -186,7 +214,7 @@ def conectar():
 
 
 def criar_banco():
-    """Cria as tabelas e preenche com os dados de exemplo, so se estiver vazio."""
+    """Cria as tabelas vazias (so o admin inicial) e limpa os fakes antigos."""
     conexao = conectar()
     try:
         conexao.executescript("""
@@ -266,6 +294,10 @@ def criar_banco():
                 valor_liquido REAL NOT NULL,
                 status TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS sistema_meta (
+                chave TEXT PRIMARY KEY,
+                valor TEXT NOT NULL
+            );
         """)
         # Migracao leve: ordens antigas ganham as colunas data e obra (vazias).
         for _coluna, _sql in (
@@ -297,49 +329,73 @@ def criar_banco():
             "WHERE tipo IN ('serviços', 'gasolina', 'alimentação', 'estadia')"
         )
         conexao.commit()
+        # Limpeza unica dos dados fake antigos (ver listas FAKE_* acima):
+        # apaga so os registros falsos do seed antigo de um banco que ja
+        # existe, preserva usuarios e qualquer outro registro, e marca
+        # em sistema_meta para nunca rodar de novo. Num banco novo nao
+        # ha nada para apagar e a marca ja nasce gravada.
+        ja_zerou = conexao.execute(
+            "SELECT valor FROM sistema_meta WHERE chave = 'dados_fake_zerados'"
+        ).fetchone()
+        if not ja_zerou:
+            conexao.executemany(
+                "DELETE FROM clientes WHERE nome = ? AND documento = ?",
+                FAKE_CLIENTES_ANTIGOS,
+            )
+            conexao.executemany(
+                "DELETE FROM obras WHERE id = ? AND nome = ? AND cliente = ?",
+                FAKE_OBRAS_ANTIGAS,
+            )
+            conexao.executemany(
+                "DELETE FROM retiradas WHERE id = ? AND obra = ? AND material = ?",
+                FAKE_RETIRADAS_ANTIGAS,
+            )
+            conexao.executemany(
+                "DELETE FROM ordens_compra WHERE numero = ? AND fornecedor = ? AND material = ?",
+                FAKE_ORDENS_ANTIGAS,
+            )
+            conexao.executemany(
+                "DELETE FROM notas_fiscais WHERE numero = ? AND tomador_nome = ? AND descricao_servico = ?",
+                FAKE_NFSE_ANTIGAS,
+            )
+            # Notas de saida legadas (tabela antiga, sem uso) das obras fake.
+            conexao.executemany(
+                "DELETE FROM notas WHERE obra = ?",
+                [(nome,) for _id, nome, _cliente in FAKE_OBRAS_ANTIGAS],
+            )
+            conexao.executemany(
+                "DELETE FROM materiais WHERE material = ?",
+                [(nome,) for nome in FAKE_MATERIAIS_ANTIGOS],
+            )
+            conexao.execute(
+                "INSERT INTO sistema_meta (chave, valor) VALUES ('dados_fake_zerados', '1')"
+            )
+            print("[NK] Dados fake antigos zerados (limpeza unica); "
+                  "sistema pronto para dados reais.", flush=True)
         if conexao.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
+            # Banco vazio (primeira instalacao ou reset): cria o admin sem
+            # senha fixa no codigo. A senha inicial vem de
+            # ADMIN_INITIAL_PASSWORD; sem ela, gera uma aleatoria e imprime
+            # uma unica vez no log, pra um reset nunca restaurar uma senha
+            # conhecida/publica.
+            senha_inicial = os.environ.get("ADMIN_INITIAL_PASSWORD")
+            if not senha_inicial:
+                senha_inicial = secrets.token_urlsafe(18)
+                print("[NK] ADMIN_INITIAL_PASSWORD nao definida: senha inicial "
+                      f"aleatoria do admin (troque em /usuarios): {senha_inicial}",
+                      flush=True)
             conexao.execute(
                 "INSERT INTO usuarios (nome, usuario, senha_hash, is_admin, ativo) VALUES (?, ?, ?, 1, 1)",
-                ("Pedro Sena", "admin", generate_password_hash("220319")),
-            )
-        if conexao.execute("SELECT COUNT(*) FROM clientes").fetchone()[0] == 0:
-            conexao.executemany(
-                "INSERT INTO clientes (nome, documento, telefone, endereco) VALUES (?, ?, ?, ?)",
-                CLIENTES_EXEMPLO,
-            )
-        if conexao.execute("SELECT COUNT(*) FROM obras").fetchone()[0] == 0:
-            conexao.executemany(
-                "INSERT INTO obras (id, cliente, nome, valor, gasto, status) VALUES (?, ?, ?, ?, ?, ?)",
-                OBRAS_EXEMPLO,
-            )
-        if conexao.execute("SELECT COUNT(*) FROM retiradas").fetchone()[0] == 0:
-            conexao.executemany(
-                "INSERT INTO retiradas (id, obra, material, quantidade, unidade, custo_unitario, valor_total, status, nota_numero) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                RETIRADAS_EXEMPLO,
-            )
-        if conexao.execute("SELECT COUNT(*) FROM ordens_compra").fetchone()[0] == 0:
-            conexao.executemany(
-                "INSERT INTO ordens_compra (numero, fornecedor, material, quantidade, valor, status, data, obra, tipo, especificacao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                ORDENS_EXEMPLO,
-            )
-        if conexao.execute("SELECT COUNT(*) FROM notas_fiscais").fetchone()[0] == 0:
-            conexao.executemany(
-                """INSERT INTO notas_fiscais (numero, data, obra, tomador_nome, tomador_documento,
-                    tomador_endereco, descricao_servico, valor_bruto, aliquota_iss, valor_iss,
-                    valor_liquido, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                NFSE_EXEMPLO,
-            )
-        if conexao.execute("SELECT COUNT(*) FROM materiais").fetchone()[0] == 0:
-            conexao.executemany(
-                "INSERT INTO materiais (material, quantidade, unidade, custo_medio, minimo) VALUES (?, ?, ?, ?, ?)",
-                ESTOQUE_EXEMPLO,
+                ("Pedro Sena", "admin", generate_password_hash(senha_inicial)),
             )
         conexao.commit()
     finally:
         conexao.close()
 
 
-# Cria o banco (se ainda nao existir) ao iniciar o sistema
+# Cria o banco (se ainda nao existir) ao iniciar o sistema.
+# Antes, migra o banco antigo da pasta do app para o disco, se preciso.
+_migrar_banco_antigo()
 criar_banco()
 
 

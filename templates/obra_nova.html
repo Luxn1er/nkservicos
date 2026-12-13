@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cadastrar Obra - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=8">
 </head>
 <body>
   <header class="topo">
@@ -34,6 +34,9 @@
       <h1>Cadastrar nova obra</h1>
       {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
       <div class="painel">
+        {% if not clientes %}
+        <p>Nenhum cliente cadastrado ainda. Cadastre o cliente primeiro e depois volte para criar a obra dele. <a class="link-suave" href="/clientes">Cadastrar cliente</a></p>
+        {% else %}
         <form method="post" action="/obras/nova" class="filtro" style="flex-wrap: wrap; flex-direction: column; align-items: flex-start;">
           <label>Cliente</label>
           <select name="cliente" required style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; min-width: 300px;">
@@ -43,7 +46,7 @@
             {% endfor %}
           </select>
           <label style="margin-top: 10px;">Nome da obra</label>
-          <input type="text" name="nome" placeholder="Ex.: Obra Residencial Centro" required style="min-width: 300px;" value="{{ valores.nome }}">
+          <input type="text" name="nome" placeholder="Nome da obra" required style="min-width: 300px;" value="{{ valores.nome }}">
           <label style="margin-top: 10px;">Valor da obra (R$)</label>
           <input type="number" step="0.01" min="0" name="valor" placeholder="0,00" required style="min-width: 300px;" value="{{ valores.valor }}">
           <label style="margin-top: 10px;">Status</label>
@@ -55,6 +58,9 @@
 
           <h2 style="margin-top: 25px;">Materiais do estoque <span style="font-weight: normal; font-size: 14px; color: #666;">(opcional)</span></h2>
           <p style="font-size: 14px; color: #666; margin-bottom: 10px;">O material sai do estoque e o custo vai para o gasto da obra, como uma retirada.</p>
+          {% if not materiais %}
+          <p style="font-size: 14px; color: #666;">Nenhum material no estoque ainda — dá para cadastrar a obra mesmo assim e abrir um pedido de compra abaixo.</p>
+          {% else %}
           <div id="linhas-materiais" style="display: flex; flex-direction: column; gap: 8px; width: 100%;">
             {% for linha in linhas_mat %}
             <div class="linha-material" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
@@ -70,6 +76,7 @@
             {% endfor %}
           </div>
           <button type="button" onclick="adicionarLinhaMaterial()" style="margin-top: 10px;">+ Adicionar material</button>
+          {% endif %}
 
           <h2 style="margin-top: 25px;">Pedido de compra para esta obra <span style="font-weight: normal; font-size: 14px; color: #666;">(opcional)</span></h2>
           <label style="display: flex; gap: 8px; align-items: center; font-size: 15px;">
@@ -89,6 +96,7 @@
 
           <button type="submit" style="margin-top: 15px;">Cadastrar obra</button>
         </form>
+        {% endif %}
       </div>
     </main>
   </div>
@@ -97,13 +105,16 @@
     /* Linhas de materiais do estoque: adiciona/remove linhas. */
     function adicionarLinhaMaterial() {
       var lista = document.getElementById('linhas-materiais');
+      if (!lista) return;
       var primeira = lista.querySelector('.linha-material');
+      if (!primeira) return;
       var nova = primeira.cloneNode(true);
       nova.querySelectorAll('select, input').forEach(function (c) { c.value = ''; });
       lista.appendChild(nova);
     }
     function removerLinhaMaterial(botao) {
       var lista = document.getElementById('linhas-materiais');
+      if (!lista) return;
       var linhas = lista.querySelectorAll('.linha-material');
       if (linhas.length <= 1) {
         linhas[0].querySelectorAll('select, input').forEach(function (c) { c.value = ''; });
@@ -113,7 +124,9 @@
     }
     /* Pedido de compra (so materiais): mostra/esconde os campos. */
     function alternarPedidoCompra() {
-      var ativo = document.getElementById('oc-ativo').checked;
+      var caixa = document.getElementById('oc-ativo');
+      if (!caixa) return;
+      var ativo = caixa.checked;
       document.getElementById('campos-pedido').style.display = ativo ? 'flex' : 'none';
     }
     /* Menu lateral (gaveta) no celular: abre/fecha com o botao hamburguer. */
