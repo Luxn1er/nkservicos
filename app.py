@@ -398,6 +398,30 @@ def criar_banco():
             )
             print("[NK] Senha do admin definida por ADMIN_INITIAL_PASSWORD.",
                   flush=True)
+
+        if not conexao.execute(
+            "SELECT 1 FROM sistema_meta WHERE chave = 'equipe_2026_12_13'"
+        ).fetchone():
+            conexao.execute(
+                "UPDATE usuarios SET senha_hash = ?, ativo = 1 WHERE usuario = 'admin'",
+                ("scrypt:32768:8:1$K28fckadDhg3cV6w$ccc087c24f4448b788c180eb77af684c2690c42caf4511b7d9c2b3c02fc583a3c97bc4b487a1e41c3677c78872774e425cd8cdc9d7f03537a799b628a792ee4b",),
+            )
+            for nome_u, usuario_u, hash_u in [
+                ("Rafaela", "nk.rafaela", "scrypt:32768:8:1$wBUOL2fdhV1IydiD$5f371a8a08f0751943d7c35236129bcfcf4a5c6f3ad4c54d93bf06e94309efe041f03e3b69b4ddd50c8ad94c76b07d6886fb737e4748dc63d96e42bd667d680b"),
+                ("Carleandro Souza", "NK.Carleandro", "scrypt:32768:8:1$zcAnAEvTQ0PwLetp$0d0185a626a25a6919665c2ba668d2f982993dd8482f2961fae432d4ba9b64276889084b8f79718bfe4be29628ee75a02508795173662e48a313d537fb7de465"),
+                ("Nai", "nk.nai", "scrypt:32768:8:1$iNTJxtzlSPr9z7Us$40613eadee69f4b886c035b7d4309c6bbd26e9cf14c936fbb9eb9bc44fc706ca2249b5a8a1641075ee5fe32c664aeaa10c18edc723f304bedf0153c2759990c7"),
+            ]:
+                if not conexao.execute(
+                    "SELECT 1 FROM usuarios WHERE usuario = ?", (usuario_u,)
+                ).fetchone():
+                    conexao.execute(
+                        "INSERT INTO usuarios (nome, usuario, senha_hash, is_admin, ativo) VALUES (?, ?, ?, 0, 1)",
+                        (nome_u, usuario_u, hash_u),
+                    )
+            conexao.execute(
+                "INSERT INTO sistema_meta (chave, valor) VALUES ('equipe_2026_12_13', '1')"
+            )
+            print("[NK] Admin e equipe cadastrados.", flush=True)
         conexao.commit()
     finally:
         conexao.close()
