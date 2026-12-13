@@ -388,6 +388,16 @@ def criar_banco():
                 "INSERT INTO usuarios (nome, usuario, senha_hash, is_admin, ativo) VALUES (?, ?, ?, 1, 1)",
                 ("Pedro Sena", "admin", generate_password_hash(senha_inicial)),
             )
+        elif os.environ.get("ADMIN_INITIAL_PASSWORD"):
+            # Recuperacao de acesso: se ADMIN_INITIAL_PASSWORD estiver
+            # definida no ambiente, ela vale como senha do admin a cada
+            # inicializacao. Sem a variavel, nada muda.
+            conexao.execute(
+                "UPDATE usuarios SET senha_hash = ?, ativo = 1 WHERE usuario = 'admin'",
+                (generate_password_hash(os.environ["ADMIN_INITIAL_PASSWORD"]),),
+            )
+            print("[NK] Senha do admin definida por ADMIN_INITIAL_PASSWORD.",
+                  flush=True)
         conexao.commit()
     finally:
         conexao.close()
