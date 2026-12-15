@@ -269,6 +269,24 @@ cada deploy). Localmente, sem a variável, o sistema usa o
 `nk_servicos.db` da pasta do `app.py`. A porta também vem de variável
 de ambiente (`PORT`); sem ela, vale 5000.
 
+## Backup do banco
+
+Só o administrador vê a página **Backup** (`/backup`, no menu). Nela dá
+para baixar uma cópia do banco na hora (arquivo `.db` com data e hora
+no nome), salvar um backup no servidor e baixar os backups já salvos.
+
+Além disso, o sistema faz **um backup automático por dia** (na
+inicialização e depois uma vez por dia enquanto estiver rodando),
+guardando só os **7 mais recentes** na pasta `backups` ao lado do
+banco — na Render, `/var/data/backups`, no mesmo disco persistente. A
+cópia usa a API de backup do SQLite, então é consistente mesmo com o
+sistema em uso, e uma falha de backup só aparece no log, sem derrubar
+o sistema.
+
+Importante: os backups automáticos ficam no mesmo disco do banco. Se o
+disco der problema, eles vão junto — por isso vale baixar uma cópia de
+vez em quando e guardar fora do servidor (computador, nuvem etc.).
+
 ## Nota Fiscal de Serviço (NFS-e)
 
 A página **Nota Fiscal** (`/nota-fiscal`) prepara notas fiscais de

@@ -25,6 +25,9 @@ import re
 import secrets
 import shutil
 import sqlite3
+import tempfile
+import threading
+import time
 from datetime import date, datetime
 
 from flask import Flask, render_template, request, redirect, url_for, session, send_file
@@ -100,6 +103,122 @@ def _migrar_banco_antigo():
         os.makedirs(pasta_banco, exist_ok=True)
     shutil.copyfile(BANCO_LOCAL, BANCO)
     print(f"[NK] Banco antigo copiado de {BANCO_LOCAL} para {BANCO}", flush=True)
+
+
+# Backup do banco: copias datadas na pasta "backups" ao lado do banco
+# (na Render, /var/data/backups, no mesmo disco persistente). Um backup
+# automatico por dia, guardando so os 7 mais recentes. A copia usa a
+# API de backup do sqlite3 (consistente mesmo com o sistema em uso),
+# nunca copia o arquivo na mao enquanto alguem escreve.
+PASTA_BACKUPS = os.path.join(os.path.dirname(os.path.abspath(BANCO)), "backups")
+MAX_BACKUPS = 7
+
+
+def _copiar_banco(destino):
+    """Copia consistente do banco para destino (arquivo temporario +
+    rename, para nunca deixar backup pela metade)."""
+    pasta = os.path.dirname(destino)
+    if pasta:
+        os.makedirs(pasta, exist_ok=True)
+    temporario = f"{destino}.tmp-{os.getpid()}-{secrets.token_hex(4)}"
+    origem = sqlite3.connect(BANCO)
+    try:
+        copia = sqlite3.connect(temporario)
+        try:
+            origem.backup(copia)
+        finally:
+            copia.close()
+    except Exception:
+        try:
+            os.remove(temporario)
+        except OSError:
+            pass
+        raise
+    finally:
+        origem.close()
+    os.replace(temporario, destino)
+    return destino
+
+
+def _arquivos_backup():
+    if not os.path.isdir(PASTA_BACKUPS):
+        return []
+    nomes = [n for n in os.listdir(PASTA_BACKUPS)
+             if re.fullmatch(r"backup-[\w-]+\.db", n)]
+    return sorted(nomes, reverse=True)
+
+
+def listar_backups():
+    backups = []
+    for nome in _arquivos_backup():
+        caminho = os.path.join(PASTA_BACKUPS, nome)
+        try:
+            info = os.stat(caminho)
+        except OSError:
+            continue
+        backups.append({
+            "nome": nome,
+            "tamanho_kb": max(1, round(info.st_size / 1024)),
+            "modificado": datetime.fromtimestamp(info.st_mtime).strftime("%d/%m/%Y %H:%M"),
+        })
+    return backups
+
+
+def _aplicar_retencao_backup():
+    """Mantem so os MAX_BACKUPS backups mais recentes."""
+    for nome in _arquivos_backup()[MAX_BACKUPS:]:
+        try:
+            os.remove(os.path.join(PASTA_BACKUPS, nome))
+            print(f"[NK] Backup antigo apagado (retencao de {MAX_BACKUPS}): {nome}",
+                  flush=True)
+        except OSError as erro:
+            print(f"[NK] Nao consegui apagar backup antigo {nome}: {erro}",
+                  flush=True)
+
+
+def fazer_backup_automatico():
+    """Backup diario: um por dia; se o de hoje ja existe, nao refaz.
+    Nunca derruba o app: qualquer falha so vai para o log."""
+    try:
+        nome = f"backup-{date.today().isoformat()}.db"
+        destino = os.path.join(PASTA_BACKUPS, nome)
+        if os.path.exists(destino):
+            _aplicar_retencao_backup()
+            return destino
+        _copiar_banco(destino)
+        print(f"[NK] Backup automatico criado: {destino}", flush=True)
+        _aplicar_retencao_backup()
+        return destino
+    except Exception as erro:
+        print(f"[NK] Backup automatico falhou: {erro}", flush=True)
+        return None
+
+
+def fazer_backup_agora():
+    """Backup manual salvo no servidor, com data e hora no nome."""
+    nome = f"backup-{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.db"
+    destino = os.path.join(PASTA_BACKUPS, nome)
+    _copiar_banco(destino)
+    print(f"[NK] Backup manual criado: {destino}", flush=True)
+    _aplicar_retencao_backup()
+    return nome
+
+
+def _loop_backup_diario():
+    while True:
+        time.sleep(3600)
+        fazer_backup_automatico()
+
+
+def _iniciar_backup_automatico():
+    if os.environ.get("NK_BACKUP_DESLIGADO"):
+        return
+    fazer_backup_automatico()
+    try:
+        threading.Thread(target=_loop_backup_diario, daemon=True,
+                         name="backup-diario").start()
+    except Exception as erro:
+        print(f"[NK] Nao consegui iniciar o backup diario: {erro}", flush=True)
 
 # Emitente fixo da NFS-e (dados fornecidos pelo lunier)
 EMITENTE_NOME = "NK Serviços — Engenharia e Telecomunicações"
@@ -409,6 +528,7 @@ def criar_banco():
 # Antes, migra o banco antigo da pasta do app para o disco, se preciso.
 _migrar_banco_antigo()
 criar_banco()
+_iniciar_backup_automatico()
 
 
 def listar_obras():
@@ -738,6 +858,55 @@ def usuarios():
     return render_template("usuarios.html", usuarios=listar_usuarios(),
                            erro=erro, mensagem=mensagem, **contexto())
 
+
+
+@app.route("/backup")
+@admin_obrigatorio
+def backup():
+    return render_template("backup.html", backups=listar_backups(),
+                           mensagem=request.args.get("mensagem"),
+                           erro=request.args.get("erro"), **contexto())
+
+
+@app.route("/backup/agora", methods=["POST"])
+@admin_obrigatorio
+def backup_agora():
+    try:
+        nome = fazer_backup_agora()
+    except Exception as erro:
+        print(f"[NK] Backup manual falhou: {erro}", flush=True)
+        return redirect(url_for("backup", erro="Nao consegui criar o backup. Tente de novo."))
+    registrar_historico("Backup", f'Backup manual "{nome}" criado no servidor.')
+    return redirect(url_for("backup", mensagem=f'Backup "{nome}" criado.'))
+
+
+@app.route("/backup/download")
+@admin_obrigatorio
+def backup_download():
+    """Baixa uma copia consistente do banco agora, com data/hora no nome."""
+    carimbo = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    with tempfile.TemporaryDirectory() as pasta_tmp:
+        caminho = os.path.join(pasta_tmp, "backup.db")
+        _copiar_banco(caminho)
+        with open(caminho, "rb") as arquivo:
+            conteudo = io.BytesIO(arquivo.read())
+    registrar_historico("Backup", "Backup do banco baixado pelo administrador.")
+    return send_file(conteudo, as_attachment=True,
+                     download_name=f"nk-servicos-backup-{carimbo}.db",
+                     mimetype="application/x-sqlite3")
+
+
+@app.route("/backup/baixar/<nome>")
+@admin_obrigatorio
+def backup_baixar(nome):
+    if nome != os.path.basename(nome) or not re.fullmatch(r"backup-[\w-]+\.db", nome):
+        return "Backup nao encontrado.", 404
+    caminho = os.path.join(PASTA_BACKUPS, nome)
+    if not os.path.isfile(caminho):
+        return "Backup nao encontrado.", 404
+    registrar_historico("Backup", f'Backup "{nome}" baixado pelo administrador.')
+    return send_file(caminho, as_attachment=True, download_name=nome,
+                     mimetype="application/x-sqlite3")
 
 @app.route("/obras")
 @login_obrigatorio
