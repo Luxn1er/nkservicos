@@ -399,6 +399,7 @@ def criar_banco():
             print("[NK] Senha do admin definida por ADMIN_INITIAL_PASSWORD.",
                   flush=True)
 
+        conexao.execute("UPDATE usuarios SET usuario = lower(usuario)")
         conexao.commit()
     finally:
         conexao.close()
@@ -479,7 +480,7 @@ def listar_clientes():
 def buscar_usuario(usuario):
     conexao = conectar()
     try:
-        linha = conexao.execute("SELECT * FROM usuarios WHERE usuario = ?", (usuario,)).fetchone()
+        linha = conexao.execute("SELECT * FROM usuarios WHERE usuario = ?", (usuario.strip().lower(),)).fetchone()
         return dict(linha) if linha else None
     finally:
         conexao.close()
@@ -636,7 +637,7 @@ def inicio():
 def login():
     erro = None
     if request.method == "POST":
-        usuario = request.form.get("usuario", "").strip()
+        usuario = request.form.get("usuario", "").strip().lower()
         senha = request.form.get("senha", "")
         dados = buscar_usuario(usuario)
         if dados and dados["ativo"] and check_password_hash(dados["senha_hash"], senha):
@@ -666,7 +667,7 @@ def usuarios():
         try:
             if acao == "criar":
                 nome = (request.form.get("nome") or "").strip()
-                usuario = (request.form.get("usuario") or "").strip()
+                usuario = (request.form.get("usuario") or "").strip().lower()
                 senha = request.form.get("senha") or ""
                 if not nome or not usuario or not senha:
                     erro = "Preencha nome, usuario e senha."
