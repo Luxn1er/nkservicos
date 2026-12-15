@@ -114,6 +114,52 @@ def _migrar_banco_antigo():
 PASTA_BACKUPS = os.path.join(os.path.dirname(os.path.abspath(BANCO)), "backups")
 MAX_BACKUPS = 7
 
+# Comprovante da ordem de compra (foto/PDF): guardado na pasta
+# "comprovantes" ao lado do banco (na Render, /var/data/comprovantes,
+# no mesmo disco persistente). Regra do lunier: o comprovante so pode
+# ser anexado DEPOIS que a ordem e Aprovada, e pra dar baixa
+# (Recebida) tem que ter o comprovante anexado. Sem comprovante, a
+# baixa e bloqueada no servidor.
+PASTA_COMPROVANTES = os.path.join(os.path.dirname(os.path.abspath(BANCO)), "comprovantes")
+COMPROVANTE_EXTENSOES = {"jpg", "jpeg", "png", "webp", "pdf"}
+COMPROVANTE_TAMANHO_MAX = 10 * 1024 * 1024  # 10 MB
+COMPROVANTE_MIMETYPES = {
+    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+    "webp": "image/webp", "pdf": "application/pdf",
+}
+# Limite geral de upload um pouco acima do limite do comprovante, pra
+# um arquivo gigante nem chegar a ser gravado em disco.
+app.config["MAX_CONTENT_LENGTH"] = COMPROVANTE_TAMANHO_MAX + 1024 * 1024
+
+
+@app.errorhandler(413)
+def arquivo_muito_grande(erro):
+    if request.path.startswith("/ordem-compra"):
+        return redirect(url_for("ordem_compra", aviso="comprovante_grande"))
+    return "Arquivo muito grande.", 413
+
+
+def _comprovante_valido(extensao, cabecalho):
+    """Confere a assinatura do arquivo (nao so a extensao do nome)."""
+    if extensao in ("jpg", "jpeg"):
+        return cabecalho[:3] == b"\xff\xd8\xff"
+    if extensao == "png":
+        return cabecalho[:8] == b"\x89PNG\r\n\x1a\n"
+    if extensao == "webp":
+        return cabecalho[:4] == b"RIFF" and cabecalho[8:12] == b"WEBP"
+    if extensao == "pdf":
+        return cabecalho[:5] == b"%PDF-"
+    return False
+
+
+def _caminho_comprovante(nome_arquivo):
+    """Caminho seguro do comprovante, ou None se o nome nao for o
+    padrao gerado pelo sistema (sem path traversal)."""
+    nome = os.path.basename(nome_arquivo or "")
+    if not re.fullmatch(r"comprovante-ordem-\d+\.(jpg|jpeg|png|webp|pdf)", nome):
+        return None
+    return os.path.join(PASTA_COMPROVANTES, nome)
+
 
 def _copiar_banco(destino):
     """Copia consistente do banco para destino (arquivo temporario +
@@ -262,6 +308,8 @@ def normalizar_ordem(ordem):
         tipo = "outros"
     ordem["tipo"] = tipo
     ordem["especificacao"] = especificacao
+    ordem["comprovante_arquivo"] = ordem.get("comprovante_arquivo") or ""
+    ordem["comprovante_nome"] = ordem.get("comprovante_nome") or ""
     if tipo == "outros" and especificacao:
         ordem["tipo_exibir"] = f"Outros ({especificacao})"
     elif tipo == "material":
@@ -433,6 +481,8 @@ def criar_banco():
         for _sql in (
             "ALTER TABLE ordens_compra ADD COLUMN tipo TEXT NOT NULL DEFAULT 'material'",
             "ALTER TABLE ordens_compra ADD COLUMN especificacao TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ordens_compra ADD COLUMN comprovante_arquivo TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ordens_compra ADD COLUMN comprovante_nome TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE retiradas ADD COLUMN status TEXT NOT NULL DEFAULT 'ativa'",
             "ALTER TABLE retiradas ADD COLUMN nota_numero INTEGER",
         ):
@@ -1176,6 +1226,11 @@ def ordem_receber(numero):
         if ordem["status"] == "Pendente":
             # So uma ordem aprovada pelo Financeiro pode ser recebida.
             return redirect(url_for("ordem_compra", aviso="nao_aprovada"))
+        caminho_comprovante = _caminho_comprovante(ordem.get("comprovante_arquivo"))
+        if not caminho_comprovante or not os.path.isfile(caminho_comprovante):
+            # Regra: depois de aprovada, pra dar baixa tem que ter o
+            # comprovante anexado. Sem comprovante, nao recebe.
+            return redirect(url_for("ordem_compra", aviso="sem_comprovante"))
         obra_nome = (ordem.get("obra") or "").strip()
         if obra_nome:
             # Vai direto para a obra: soma o valor total no gasto dela
@@ -1234,6 +1289,81 @@ def ordem_receber(numero):
     finally:
         conexao.close()
     return redirect(url_for("ordem_compra", aviso="recebida"))
+
+
+@app.route("/ordem-compra/<int:numero>/comprovante", methods=["GET", "POST"])
+@login_obrigatorio
+def ordem_comprovante(numero):
+    """Comprovante da ordem de compra (foto/PDF).
+
+    POST anexa/troca o comprovante — SO com a ordem Aprovada (antes
+    de aprovada nao pode, e depois de recebida tambem nao troca).
+    GET mostra/baixa o comprovante anexado. Sem login, nao ve nada.
+    """
+    conexao = conectar()
+    try:
+        ordem = conexao.execute(
+            "SELECT * FROM ordens_compra WHERE numero = ?", (numero,)).fetchone()
+        if not ordem:
+            if request.method == "POST":
+                return redirect(url_for("ordem_compra", aviso="nao_encontrada"))
+            return "Ordem de compra nao encontrada.", 404
+        ordem = normalizar_ordem(ordem)
+        if request.method == "GET":
+            caminho = _caminho_comprovante(ordem.get("comprovante_arquivo"))
+            if not caminho or not os.path.isfile(caminho):
+                return "Essa ordem nao tem comprovante anexado.", 404
+            extensao = caminho.rsplit(".", 1)[-1].lower()
+            return send_file(
+                caminho,
+                mimetype=COMPROVANTE_MIMETYPES.get(extensao),
+                as_attachment=False,
+                download_name=ordem.get("comprovante_nome") or os.path.basename(caminho),
+            )
+        # POST: anexar ou trocar, so depois de aprovada.
+        if ordem["status"] != "Aprovada":
+            return redirect(url_for("ordem_compra", aviso="comprovante_so_aprovada"))
+        arquivo = request.files.get("comprovante")
+        if not arquivo or not (arquivo.filename or "").strip():
+            return redirect(url_for("ordem_compra", aviso="comprovante_vazio"))
+        nome_original = os.path.basename(arquivo.filename.strip())[:200]
+        extensao = nome_original.rsplit(".", 1)[-1].lower() if "." in nome_original else ""
+        if extensao not in COMPROVANTE_EXTENSOES:
+            return redirect(url_for("ordem_compra", aviso="comprovante_invalido"))
+        arquivo.stream.seek(0, os.SEEK_END)
+        tamanho = arquivo.stream.tell()
+        arquivo.stream.seek(0)
+        if tamanho <= 0:
+            return redirect(url_for("ordem_compra", aviso="comprovante_vazio"))
+        if tamanho > COMPROVANTE_TAMANHO_MAX:
+            return redirect(url_for("ordem_compra", aviso="comprovante_grande"))
+        cabecalho = arquivo.stream.read(16)
+        arquivo.stream.seek(0)
+        if not _comprovante_valido(extensao, cabecalho):
+            return redirect(url_for("ordem_compra", aviso="comprovante_invalido"))
+        os.makedirs(PASTA_COMPROVANTES, exist_ok=True)
+        nome_arquivo = f"comprovante-ordem-{numero}.{extensao}"
+        destino = os.path.join(PASTA_COMPROVANTES, nome_arquivo)
+        temporario = f"{destino}.tmp-{os.getpid()}-{secrets.token_hex(4)}"
+        arquivo.save(temporario)
+        os.replace(temporario, destino)
+        antigo = _caminho_comprovante(ordem.get("comprovante_arquivo"))
+        if antigo and os.path.abspath(antigo) != os.path.abspath(destino):
+            try:
+                os.remove(antigo)
+            except OSError:
+                pass
+        conexao.execute(
+            "UPDATE ordens_compra SET comprovante_arquivo = ?, comprovante_nome = ? WHERE numero = ?",
+            (nome_arquivo, nome_original, numero))
+        conexao.commit()
+        registrar_historico(
+            "Anexar comprovante",
+            f'Comprovante "{nome_original}" anexado na ordem nº {numero} '
+            f'({ordem["material"]} de {ordem["fornecedor"]}, R$ {ordem["valor"]:.2f}).')
+    finally:
+        conexao.close()
+    return redirect(url_for("ordem_compra", aviso="comprovante_anexado"))
 
 
 @app.route("/ordem-compra", methods=["GET", "POST"])

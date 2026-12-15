@@ -108,6 +108,18 @@ para ver os valores gastos. A data é a data em que a ordem foi criada
 o preço unitário é calculado como valor total ÷ quantidade. Precisa da
 biblioteca `openpyxl`, que já está no `requirements.txt`.
 
+## Comprovante da ordem de compra
+
+O comprovante (foto JPG/PNG/WEBP ou PDF, até 10 MB) só pode ser
+anexado **depois que a ordem é Aprovada** — ordem Pendente não tem
+opção de anexar. Depois de aprovada, **pra dar baixa (Recebida) tem
+que ter o comprovante anexado**: sem comprovante, o sistema bloqueia
+o recebimento com o aviso "Anexe o comprovante antes de dar baixa".
+Enquanto a ordem está Aprovada dá para trocar o comprovante; depois
+de recebida, ele fica só para ver/baixar (precisa estar logado). Os
+arquivos ficam na pasta `comprovantes` ao lado do banco — na Render,
+`/var/data/comprovantes`, no disco persistente.
+
 ## Excel geral
 
 Nas páginas **Obras** e **Faturamento**, o botão **Baixar Excel
