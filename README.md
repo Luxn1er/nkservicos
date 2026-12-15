@@ -31,7 +31,7 @@ sistema-python/
     ├── retirada_confirmar.html # Tela de confirmação da retirada para obra
     ├── historico.html      # Histórico das ações, com o nome do usuário e filtro por usuário
     ├── faturamento.html    # Faturamento: totais, por obra, por mês e lista das NFS-e
-    ├── usuarios.html       # Gerenciar usuários (só o administrador) e trocar a senha de qualquer usuário
+    ├── usuarios.html       # Gerenciar usuários (só o administrador): criar, desativar/reativar, apagar e trocar a senha de qualquer usuário
 ```
 
 ## Usuários e login
@@ -49,11 +49,15 @@ inicialização. Banco que já tem usuários não é afetado. **Troque essa senh
 reais para a equipe da NK.
 
 - **Usuários** (`/usuarios`, só o administrador): cria novos usuários
-  (nome, usuário e senha), lista todos e desativa/reativa um usuário.
-  Criar um usuário com um nome de login que já existe é rejeitado.
-  Um usuário desativado não consegue entrar. O administrador não
-  pode desativar a própria conta. Usuários comuns não veem o link
-  Usuários no menu e recebem "Acesso restrito ao administrador"
+  (nome, usuário e senha), lista todos, desativa/reativa e **apaga**
+  um usuário. Apagar pede uma tela de confirmação antes (mostrando o
+  usuário, com botão Cancelar) e é permanente: a conta some e a
+  pessoa não entra mais, mas o Histórico do que ela fez continua
+  guardado. Criar um usuário com um nome de login que já existe é
+  rejeitado. Um usuário desativado não consegue entrar. O
+  administrador não pode desativar nem apagar a própria conta, nem
+  apagar o último administrador restante. Usuários comuns não veem o
+  link Usuários no menu e recebem "Acesso restrito ao administrador"
   se tentarem abrir a página.
 - **Trocar senha (só o administrador)**: os usuários **não** podem
   trocar a própria senha — a página antiga `/trocar-senha` foi
@@ -77,7 +81,7 @@ antigo: data e hora, nome do usuário que fez, ação e detalhes. São
 registrados login, criar cliente, criar obra,
 emitir NFS-e, criar ordem de compra, receber ordem de compra, retirada
 para obra (confirmada), estorno de retirada, criar usuário,
-desativar/reativar usuário, trocar senha e baixar o Excel das ordens
+desativar/reativar/apagar usuário, trocar senha e baixar o Excel das ordens
 de compra. Dá para filtrar por usuário no
 formulário no topo da página. O histórico começa vazio nesta versão e
 vai enchendo com as ações reais feitas a partir daqui — nenhum registro

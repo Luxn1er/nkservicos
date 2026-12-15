@@ -927,6 +927,48 @@ def usuarios():
                            erro=erro, mensagem=mensagem, **contexto())
 
 
+@app.route("/usuarios/<int:usuario_id>/apagar", methods=["GET", "POST"])
+@admin_obrigatorio
+def apagar_usuario(usuario_id):
+    """Apaga um usuario de vez, com tela de confirmacao antes.
+
+    So o administrador apaga. Ninguem apaga a propria conta nem o
+    ultimo administrador restante. As entradas do Historico nao sao
+    apagadas: elas guardam o nome como texto, entao o registro do
+    que a pessoa fez continua la mesmo depois de apagar o usuario.
+    """
+    conexao = conectar()
+    try:
+        alvo = conexao.execute(
+            "SELECT id, nome, usuario, is_admin, ativo FROM usuarios WHERE id = ?",
+            (usuario_id,)).fetchone()
+        if not alvo:
+            return render_template(
+                "usuarios.html", usuarios=listar_usuarios(),
+                erro="Usuario nao encontrado.", mensagem=None, **contexto()), 404
+        alvo = dict(alvo)
+        erro = None
+        if usuario_id == session.get("usuario_id"):
+            erro = "Voce nao pode apagar a sua propria conta."
+        elif alvo["is_admin"]:
+            total_admins = conexao.execute(
+                "SELECT COUNT(*) FROM usuarios WHERE is_admin = 1").fetchone()[0]
+            if total_admins <= 1:
+                erro = "Nao da para apagar o ultimo administrador do sistema."
+        if request.method == "POST" and not erro:
+            conexao.execute("DELETE FROM usuarios WHERE id = ?", (usuario_id,))
+            conexao.commit()
+            registrar_historico(
+                "Apagar usuário",
+                f'Usuário "{alvo["usuario"]}" ({alvo["nome"]}) apagado.')
+            return render_template(
+                "usuarios.html", usuarios=listar_usuarios(), erro=None,
+                mensagem=f'Usuario "{alvo["usuario"]}" apagado.', **contexto())
+        return render_template("usuario_apagar_confirmar.html", alvo=alvo,
+                               erro=erro, **contexto())
+    finally:
+        conexao.close()
+
 
 @app.route("/backup")
 @admin_obrigatorio

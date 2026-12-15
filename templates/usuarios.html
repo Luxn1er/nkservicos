@@ -76,12 +76,13 @@
                 <input type="password" name="senha_confirma" placeholder="Confirmar senha" required style="width: 130px;">
                 <button type="submit">Trocar senha</button>
               </form>
+              <a href="/usuarios/{{ u.id }}/apagar" class="btn-cancelar" style="color: #b71c1c; min-height: 0; padding: 6px 14px; margin-top: 5px;">Apagar</a>
             </td>
           </tr>
           {% endfor %}
         </table>
       </div>
-      <p style="margin-top: 15px; font-size: 13px; color: #666;">Um usuário desativado não consegue entrar no sistema. O administrador não pode desativar a própria conta.</p>
+      <p style="margin-top: 15px; font-size: 13px; color: #666;">Um usuário desativado não consegue entrar no sistema. Apagar é permanente (pede confirmação antes) e o Histórico da pessoa continua guardado. O administrador não pode desativar nem apagar a própria conta, nem apagar o último administrador.</p>
     </main>
   </div>
 
