@@ -556,6 +556,22 @@ def listar_materiais():
         conexao.close()
 
 
+def materiais_estoque_baixo():
+    """Materiais no minimo ou abaixo dele (so com minimo definido).
+
+    Minimo 0 significa "sem alerta": nao entra na lista mesmo com
+    quantidade 0. Usado no banner da pagina Obras e no badge do
+    menu (Consulta Estoque), via contexto().
+    """
+    conexao = conectar()
+    try:
+        return [dict(linha) for linha in conexao.execute(
+            "SELECT * FROM materiais WHERE minimo > 0 AND quantidade <= minimo "
+            "ORDER BY material")]
+    finally:
+        conexao.close()
+
+
 def buscar_material(material_id):
     conexao = conectar()
     try:
@@ -746,7 +762,8 @@ def admin_obrigatorio(f):
 
 def contexto():
     return {"nome": session.get("nome"),
-            "is_admin": bool(session.get("is_admin")), "obras": listar_obras()}
+            "is_admin": bool(session.get("is_admin")), "obras": listar_obras(),
+            "estoque_baixo": materiais_estoque_baixo()}
 
 @app.route("/")
 def inicio():
@@ -1774,7 +1791,7 @@ def consulta_estoque():
     itens = []
     for linha in linhas:
         item = dict(linha)
-        item["baixo"] = item["quantidade"] <= item["minimo"]
+        item["baixo"] = item["minimo"] > 0 and item["quantidade"] <= item["minimo"]
         if somente_baixo and not item["baixo"]:
             continue
         item["valor_total"] = item["quantidade"] * item["custo_medio"]
