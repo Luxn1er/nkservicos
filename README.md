@@ -106,9 +106,20 @@ tem os totais: **TOTAL GERAL**, **Total Pendente**, **Total Aprovada** e **Total
 para ver os valores gastos. A data é a data em que a ordem foi criada
 (ordens antigas, de antes desta versão, ficam com a data em branco) e
 o preço unitário é calculado como valor total ÷ quantidade. Precisa da
-biblioteca `openpyxl`, que já está no `requirements.txt`. Esta
-exportação é só das ordens de compra — a exportação geral em Excel
-continua adiada, como o lunier pediu.
+biblioteca `openpyxl`, que já está no `requirements.txt`.
+
+## Excel geral
+
+Nas páginas **Obras** e **Faturamento**, o botão **Baixar Excel
+geral** (`/exportar-excel`) baixa um arquivo
+`nk_servicos_geral_AAAA-MM-DD.xlsx` com tudo, uma aba para cada
+assunto: **Obras** (obra, cliente, status, valor, gasto total e
+saldo), **Materiais por obra** (materiais retirados para cada obra,
+quantidade e custo, sem contar retiradas estornadas), **Ordens de
+compra**, **Estoque**, **Clientes** e **Faturamento** (NFS-e com
+bruto, ISS e líquido). Cada aba tem linha de total no final e os
+valores vão como números formatados em reais. Com o banco vazio, a
+planilha baixa só com os cabeçalhos. Precisa estar logado.
 
 ## Celular
 

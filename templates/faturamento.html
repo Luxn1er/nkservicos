@@ -33,6 +33,9 @@
     </nav>
     <main class="conteudo">
       <h1>Faturamento</h1>
+      <div class="barra-pagina">
+        <a class="link-suave" href="/exportar-excel">Baixar Excel geral</a>
+      </div>
       {% if quantidade == 0 %}
       <div class="painel" style="margin-bottom: 20px; padding: 15px;">Nenhuma NFS-e emitida ainda. <a class="link-suave" href="/nota-fiscal">Emitir NFS-e</a></div>
       {% endif %}

@@ -33,6 +33,7 @@ from datetime import date, datetime
 from flask import Flask, render_template, request, redirect, url_for, session, send_file
 from werkzeug.security import generate_password_hash, check_password_hash
 from openpyxl import Workbook
+from openpyxl.styles import Font
 from functools import wraps
 
 app = Flask(__name__)
@@ -1363,6 +1364,166 @@ def ordem_compra_excel():
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         as_attachment=True,
         download_name="ordens_compra.xlsx",
+    )
+
+
+@app.route("/exportar-excel")
+@login_obrigatorio
+def exportar_excel_geral():
+    """Baixa o Excel geral: obras, materiais por obra, ordens, estoque,
+    clientes e faturamento/NFS-e, uma aba para cada um, com totais."""
+    formato_dinheiro = '"R$" #,##0.00'
+    negrito = Font(bold=True)
+
+    def preparar(ws, cabecalho, larguras, colunas_dinheiro=()):
+        ws.append(cabecalho)
+        for celula in ws[1]:
+            celula.font = negrito
+        for i, largura in enumerate(larguras, start=1):
+            ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = largura
+        ws.freeze_panes = "A2"
+        return colunas_dinheiro
+
+    def formatar_dinheiro(ws, colunas, primeira_linha=2):
+        for linha in ws.iter_rows(min_row=primeira_linha):
+            for i in colunas:
+                celula = linha[i - 1]
+                if isinstance(celula.value, (int, float)):
+                    celula.number_format = formato_dinheiro
+
+    def linha_total(ws, rotulo, valores_por_coluna):
+        linha = [""] * ws.max_column
+        linha[0] = rotulo
+        for coluna, valor in valores_por_coluna.items():
+            linha[coluna - 1] = round(valor, 2)
+        ws.append(linha)
+        for celula in ws[ws.max_row]:
+            celula.font = negrito
+
+    wb = Workbook()
+
+    # --- Obras -----------------------------------------------------------
+    obras = obras_com_financeiro()
+    ws = wb.active
+    ws.title = "Obras"
+    preparar(ws, ["Obra", "Cliente", "Status", "Valor da obra (R$)",
+                  "Gasto total (R$)", "Saldo (R$)"],
+             [34, 28, 16, 18, 18, 18])
+    for o in obras:
+        ws.append([o["nome"], o["cliente"], o["status"], round(o["valor"], 2),
+                   round(o["financeiro"]["gasto_total"], 2),
+                   round(o["financeiro"]["saldo"], 2)])
+    if obras:
+        ws.append([])
+        linha_total(ws, "TOTAL", {
+            4: sum(o["valor"] for o in obras),
+            5: sum(o["financeiro"]["gasto_total"] for o in obras),
+            6: sum(o["financeiro"]["saldo"] for o in obras),
+        })
+    formatar_dinheiro(ws, (4, 5, 6))
+
+    # --- Materiais por obra (retiradas ativas, agrupadas) ----------------
+    conexao = conectar()
+    try:
+        materiais_obra = [dict(linha) for linha in conexao.execute("""
+            SELECT obra, material, unidade,
+                   SUM(quantidade) AS quantidade,
+                   SUM(valor_total) AS custo
+            FROM retiradas
+            WHERE status = 'ativa' OR status IS NULL
+            GROUP BY obra, material, unidade
+            ORDER BY obra, material
+        """)]
+    finally:
+        conexao.close()
+    ws = wb.create_sheet("Materiais por obra")
+    preparar(ws, ["Obra", "Material", "Quantidade retirada", "Unidade",
+                  "Custo unitário médio (R$)", "Custo total (R$)"],
+             [34, 28, 20, 12, 24, 18])
+    for m in materiais_obra:
+        quantidade = m["quantidade"] or 0
+        custo = round(m["custo"] or 0, 2)
+        ws.append([m["obra"], m["material"], quantidade, m["unidade"],
+                   round(custo / quantidade, 2) if quantidade else 0.0, custo])
+    if materiais_obra:
+        ws.append([])
+        linha_total(ws, "TOTAL", {6: sum(m["custo"] or 0 for m in materiais_obra)})
+    formatar_dinheiro(ws, (5, 6))
+
+    # --- Ordens de compra -------------------------------------------------
+    ordens = listar_ordens()
+    ws = wb.create_sheet("Ordens de compra")
+    preparar(ws, ["Número", "Data", "Fornecedor", "Tipo", "Item",
+                  "Especificação", "Quantidade", "Valor (R$)", "Status", "Obra"],
+             [10, 12, 24, 12, 28, 16, 14, 16, 12, 28])
+    for o in ordens:
+        ws.append([o["numero"], o.get("data") or "", o["fornecedor"],
+                   o.get("tipo") or "material", o["material"],
+                   o.get("especificacao") or "", o["quantidade"],
+                   round(o["valor"], 2), o["status"], o.get("obra") or ""])
+    if ordens:
+        ws.append([])
+        linha_total(ws, "TOTAL GERAL", {8: sum(o["valor"] for o in ordens)})
+        for status in ("Pendente", "Aprovada", "Recebida"):
+            linha_total(ws, f"Total {status}",
+                        {8: sum(o["valor"] for o in ordens if o["status"] == status)})
+    formatar_dinheiro(ws, (8,))
+
+    # --- Estoque ----------------------------------------------------------
+    materiais = listar_materiais()
+    ws = wb.create_sheet("Estoque")
+    preparar(ws, ["Material", "Unidade", "Quantidade", "Custo médio (R$)",
+                  "Valor total (R$)", "Estoque mínimo"],
+             [30, 12, 14, 18, 18, 16])
+    for m in materiais:
+        ws.append([m["material"], m["unidade"], m["quantidade"],
+                   round(m["custo_medio"], 2),
+                   round(m["quantidade"] * m["custo_medio"], 2), m["minimo"]])
+    if materiais:
+        ws.append([])
+        linha_total(ws, "TOTAL", {
+            5: sum(m["quantidade"] * m["custo_medio"] for m in materiais)})
+    formatar_dinheiro(ws, (4, 5))
+
+    # --- Clientes ---------------------------------------------------------
+    clientes = listar_clientes()
+    ws = wb.create_sheet("Clientes")
+    preparar(ws, ["Nome", "Documento (CPF/CNPJ)", "Telefone", "Endereço"],
+             [32, 22, 18, 40])
+    for c in clientes:
+        ws.append([c["nome"], c["documento"], c["telefone"], c["endereco"]])
+
+    # --- Faturamento / NFS-e ----------------------------------------------
+    notas = listar_notas_fiscais()
+    ws = wb.create_sheet("Faturamento")
+    preparar(ws, ["Número", "Data", "Tomador", "Obra", "Valor bruto (R$)",
+                  "ISS (R$)", "Valor líquido (R$)", "Status"],
+             [10, 12, 30, 30, 18, 14, 18, 20])
+    for n in notas:
+        ws.append([n["numero"], n["data"], n["tomador_nome"], n["obra"],
+                   round(n["valor_bruto"], 2), round(n["valor_iss"], 2),
+                   round(n["valor_liquido"], 2), n["status"]])
+    if notas:
+        ws.append([])
+        linha_total(ws, "TOTAL", {
+            5: sum(n["valor_bruto"] for n in notas),
+            6: sum(n["valor_iss"] for n in notas),
+            7: sum(n["valor_liquido"] for n in notas),
+        })
+    formatar_dinheiro(ws, (5, 6, 7))
+
+    registrar_historico(
+        "Exportar Excel geral",
+        f"Planilha geral baixada ({len(obras)} obras, {len(ordens)} ordens, "
+        f"{len(materiais)} materiais, {len(clientes)} clientes, {len(notas)} NFS-e).")
+    arquivo = io.BytesIO()
+    wb.save(arquivo)
+    arquivo.seek(0)
+    return send_file(
+        arquivo,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=f"nk_servicos_geral_{date.today().isoformat()}.xlsx",
     )
 
 
