@@ -488,6 +488,16 @@ def criar_banco():
                 quantidade_necessaria REAL NOT NULL,
                 valor_unitario REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS servicos_lpu (
+                id INTEGER PRIMARY KEY,
+                descricao TEXT NOT NULL,
+                projeto TEXT NOT NULL DEFAULT '',
+                unidade TEXT NOT NULL DEFAULT 'und',
+                valor REAL NOT NULL DEFAULT 0,
+                ativo INTEGER NOT NULL DEFAULT 1,
+                criado_por TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT ''
+            );
             CREATE TABLE IF NOT EXISTS sistema_meta (
                 chave TEXT PRIMARY KEY,
                 valor TEXT NOT NULL
@@ -511,6 +521,9 @@ def criar_banco():
             "ALTER TABLE ordens_compra ADD COLUMN comprovante_nome TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE retiradas ADD COLUMN status TEXT NOT NULL DEFAULT 'ativa'",
             "ALTER TABLE retiradas ADD COLUMN nota_numero INTEGER",
+            "ALTER TABLE orcamento_itens ADD COLUMN tipo TEXT NOT NULL DEFAULT 'material'",
+            "ALTER TABLE orcamento_itens ADD COLUMN servico_id INTEGER",
+            "ALTER TABLE orcamento_itens ADD COLUMN projeto TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 conexao.execute(_sql)
@@ -738,6 +751,25 @@ def buscar_material(material_id):
 
 
 
+def listar_servicos_lpu():
+    conexao = conectar()
+    try:
+        return [dict(l) for l in conexao.execute(
+            "SELECT * FROM servicos_lpu WHERE ativo = 1 ORDER BY projeto, descricao")]
+    finally:
+        conexao.close()
+
+
+def buscar_servico_lpu(servico_id):
+    conexao = conectar()
+    try:
+        linha = conexao.execute(
+            "SELECT * FROM servicos_lpu WHERE id = ?", (servico_id,)).fetchone()
+        return dict(linha) if linha else None
+    finally:
+        conexao.close()
+
+
 def calcular_itens_orcamento(itens):
     """Completa cada item do orcamento com estoque, falta e valores.
 
@@ -768,9 +800,17 @@ def calcular_itens_orcamento(itens):
         item["estoque"] = estoque
         item["do_estoque"] = do_estoque
         item["falta"] = falta
+        item["tipo"] = item.get("tipo") or "material"
         item["valor_estoque"] = round(do_estoque * valor_unitario, 2)
         item["valor_comprar"] = round(falta * valor_unitario, 2)
         item["valor_total"] = round(necessaria * valor_unitario, 2)
+        if item["tipo"] == "servico":
+            item["estoque"] = 0.0
+            item["do_estoque"] = 0.0
+            item["falta"] = 0.0
+            item["valor_estoque"] = 0.0
+            item["valor_comprar"] = 0.0
+        item["valor_servico"] = item["valor_total"] if item["tipo"] == "servico" else 0.0
         calculados.append(item)
     return calculados
 
@@ -781,6 +821,7 @@ def resumo_orcamento(itens):
         "total": round(sum(i["valor_total"] for i in itens), 2),
         "valor_estoque": round(sum(i["valor_estoque"] for i in itens), 2),
         "valor_comprar": round(sum(i["valor_comprar"] for i in itens), 2),
+        "valor_servicos": round(sum(i.get("valor_servico", 0) for i in itens), 2),
         "itens_comprar": sum(1 for i in itens if i["falta"] > 0),
     }
 
@@ -832,14 +873,56 @@ def ler_itens_orcamento(form):
         if valor < 0:
             return None, f'O valor de "{nome}" nao pode ser negativo.'
         itens.append({
+            "tipo": "material",
+            "servico_id": None,
+            "projeto": "",
             "material_id": material_id,
             "nome": nome,
             "unidade": unidade,
             "quantidade_necessaria": quantidade,
             "valor_unitario": round(valor, 2),
         })
+    # Itens de servico da LPU: snapshot de descricao/projeto/unidade;
+    # valor pode ser ajustado no orcamento.
+    s_ids = form.getlist("servico_item_id")
+    s_qtds = form.getlist("servico_quantidade")
+    s_valores = form.getlist("servico_valor")
+    for sid_txt, qtd_txt, valor_txt in zip(s_ids, s_qtds, s_valores):
+        sid_txt = str(sid_txt or "").strip()
+        qtd_txt = str(qtd_txt or "").strip().replace(",", ".")
+        valor_txt = str(valor_txt or "").strip().replace(",", ".")
+        if not sid_txt and not qtd_txt and not valor_txt:
+            continue
+        if not sid_txt:
+            return None, "Selecione o servico da LPU ou remova a linha vazia."
+        try:
+            servico_id = int(sid_txt)
+        except ValueError:
+            servico_id = None
+        servico = buscar_servico_lpu(servico_id) if servico_id else None
+        if not servico:
+            return None, "Um servico da LPU nao foi encontrado. Confira os itens."
+        try:
+            quantidade = float(qtd_txt)
+            valor = float(valor_txt) if valor_txt else float(servico["valor"])
+        except ValueError:
+            return None, f'Quantidade e valor de "{servico["descricao"]}" tem que ser numeros.'
+        if quantidade <= 0:
+            return None, f'A quantidade de "{servico["descricao"]}" tem que ser maior que zero.'
+        if valor < 0:
+            return None, f'O valor de "{servico["descricao"]}" nao pode ser negativo.'
+        itens.append({
+            "tipo": "servico",
+            "servico_id": servico_id,
+            "projeto": servico.get("projeto") or "",
+            "material_id": None,
+            "nome": servico["descricao"],
+            "unidade": servico["unidade"],
+            "quantidade_necessaria": quantidade,
+            "valor_unitario": round(valor, 2),
+        })
     if not itens:
-        return None, "Adicione pelo menos um material no orcamento."
+        return None, "Adicione pelo menos um material ou servico no orcamento."
     return itens, None
 
 
@@ -1592,6 +1675,7 @@ def orcamento():
             return render_template("orcamento_confirmar.html", dados=dados, **contexto())
     return render_template("orcamento.html", orcamentos=listar_orcamentos(),
                            clientes=listar_clientes(), materiais=listar_materiais(),
+                           servicos=listar_servicos_lpu(),
                            erro=erro, aviso=request.args.get("aviso"), **contexto())
 
 
@@ -1622,10 +1706,12 @@ def orcamento_confirmar():
         )
         orcamento_id = cursor.lastrowid
         conexao.executemany(
-            "INSERT INTO orcamento_itens (orcamento_id, material_id, nome, unidade, quantidade_necessaria, valor_unitario) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO orcamento_itens (orcamento_id, material_id, nome, unidade, quantidade_necessaria, valor_unitario, tipo, servico_id, projeto) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(orcamento_id, i["material_id"], i["nome"], i["unidade"],
-              i["quantidade_necessaria"], i["valor_unitario"]) for i in itens],
+              i["quantidade_necessaria"], i["valor_unitario"],
+              i.get("tipo") or "material", i.get("servico_id"),
+              i.get("projeto") or "") for i in itens],
         )
         conexao.commit()
     finally:
@@ -1636,7 +1722,8 @@ def orcamento_confirmar():
         + (f" para {cliente_nome}" if cliente_nome else "")
         + f' — total R$ {resumo["total"]:.2f} '
         f'(estoque R$ {resumo["valor_estoque"]:.2f}, '
-        f'comprar R$ {resumo["valor_comprar"]:.2f}).')
+        f'comprar R$ {resumo["valor_comprar"]:.2f}, '
+        f'servicos R$ {resumo["valor_servicos"]:.2f}).')
     return redirect(url_for("orcamento_detalhe", orcamento_id=orcamento_id))
 
 
@@ -1696,6 +1783,115 @@ def orcamento_apagar(orcamento_id):
         return redirect(url_for("orcamento", aviso="apagado"))
     return render_template("orcamento_acao_confirmar.html", orcamento=dados,
                            acao="apagar", novo_status=None, **contexto())
+
+
+
+def _ler_servico_lpu_form(form):
+    descricao = (form.get("descricao") or "").strip()
+    projeto = (form.get("projeto") or "").strip()
+    unidade = (form.get("unidade") or "").strip() or "und"
+    valor_txt = str(form.get("valor") or "").strip().replace(".", "").replace(",", ".") \
+        if "," in str(form.get("valor") or "") else str(form.get("valor") or "").strip()
+    if not descricao:
+        return None, "Preencha a descricao do servico."
+    try:
+        valor = float(valor_txt)
+    except ValueError:
+        return None, "O valor do servico tem que ser um numero."
+    if valor < 0:
+        return None, "O valor do servico nao pode ser negativo."
+    return {"descricao": descricao, "projeto": projeto, "unidade": unidade,
+            "valor": round(valor, 2)}, None
+
+
+@app.route("/lpu", methods=["GET", "POST"])
+@login_obrigatorio
+def lpu():
+    erro = None
+    if request.method == "POST":
+        dados, erro = _ler_servico_lpu_form(request.form)
+        if dados:
+            conexao = conectar()
+            try:
+                conexao.execute(
+                    "INSERT INTO servicos_lpu (descricao, projeto, unidade, valor, ativo, criado_por, criado_em) "
+                    "VALUES (?, ?, ?, ?, 1, ?, ?)",
+                    (dados["descricao"], dados["projeto"], dados["unidade"],
+                     dados["valor"], session.get("nome") or "",
+                     date.today().isoformat()))
+                conexao.commit()
+            finally:
+                conexao.close()
+            registrar_historico("Cadastrar servico LPU",
+                                f'Servico "{dados["descricao"]}" cadastrado na LPU '
+                                f'({dados["projeto"] or "sem projeto"}, '
+                                f'R$ {dados["valor"]:.2f}/{dados["unidade"]}).')
+            return redirect(url_for("lpu", aviso="cadastrado"))
+    busca = (request.args.get("q") or "").strip().lower()
+    projeto_filtro = (request.args.get("projeto") or "").strip()
+    servicos = listar_servicos_lpu()
+    projetos = sorted({s["projeto"] for s in servicos if s["projeto"]})
+    if busca:
+        servicos = [s for s in servicos if busca in s["descricao"].lower()
+                    or busca in (s["projeto"] or "").lower()]
+    if projeto_filtro:
+        servicos = [s for s in servicos if s["projeto"] == projeto_filtro]
+    return render_template("lpu.html", servicos=servicos, projetos=projetos,
+                           busca=request.args.get("q") or "",
+                           projeto_filtro=projeto_filtro, erro=erro,
+                           aviso=request.args.get("aviso"), **contexto())
+
+
+@app.route("/lpu/<int:servico_id>/editar", methods=["GET", "POST"])
+@login_obrigatorio
+def lpu_editar(servico_id):
+    servico = buscar_servico_lpu(servico_id)
+    if not servico:
+        return redirect(url_for("lpu", aviso="nao_encontrado"))
+    erro = None
+    if request.method == "POST":
+        dados, erro = _ler_servico_lpu_form(request.form)
+        if dados:
+            conexao = conectar()
+            try:
+                conexao.execute(
+                    "UPDATE servicos_lpu SET descricao = ?, projeto = ?, "
+                    "unidade = ?, valor = ? WHERE id = ?",
+                    (dados["descricao"], dados["projeto"], dados["unidade"],
+                     dados["valor"], servico_id))
+                conexao.commit()
+            finally:
+                conexao.close()
+            registrar_historico("Editar servico LPU",
+                                f'Servico "{servico["descricao"]}" editado na LPU '
+                                f'para "{dados["descricao"]}" '
+                                f'(R$ {dados["valor"]:.2f}/{dados["unidade"]}).')
+            return redirect(url_for("lpu", aviso="editado"))
+        servico = {**servico, **(dados or {}),
+                   "descricao": request.form.get("descricao") or servico["descricao"]}
+    return render_template("lpu_editar.html", servico=servico, erro=erro,
+                           **contexto())
+
+
+@app.route("/lpu/<int:servico_id>/excluir", methods=["GET", "POST"])
+@login_obrigatorio
+def lpu_excluir(servico_id):
+    servico = buscar_servico_lpu(servico_id)
+    if not servico:
+        return redirect(url_for("lpu", aviso="nao_encontrado"))
+    if request.method == "POST":
+        # Orcamentos antigos guardam nome/unidade/valor proprios
+        # (snapshot), entao excluir do catalogo nao quebra nada.
+        conexao = conectar()
+        try:
+            conexao.execute("DELETE FROM servicos_lpu WHERE id = ?", (servico_id,))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico("Excluir servico LPU",
+                            f'Servico "{servico["descricao"]}" excluido da LPU.')
+        return redirect(url_for("lpu", aviso="excluido"))
+    return render_template("lpu_excluir.html", servico=servico, **contexto())
 
 
 @app.route("/ordem-compra/<int:numero>/aprovar", methods=["POST"])
@@ -2183,26 +2379,31 @@ def exportar_excel_geral():
     # --- Orcamentos --------------------------------------------------------
     orcamentos = listar_orcamentos()
     ws = wb.create_sheet("Orçamentos")
-    preparar(ws, ["Número", "Data", "Cliente", "Título", "Status", "Material",
-                  "Unidade", "Qtd necessária", "Em estoque", "Falta comprar",
-                  "Valor unitário (R$)", "Valor do estoque (R$)",
-                  "Valor a comprar (R$)", "Total do item (R$)"],
-             [10, 12, 26, 28, 12, 28, 10, 14, 12, 14, 18, 20, 18, 18])
+    preparar(ws, ["Número", "Data", "Cliente", "Título", "Status", "Tipo",
+                  "Item", "Projeto", "Unidade", "Qtd necessária", "Em estoque",
+                  "Falta comprar", "Valor unitário (R$)",
+                  "Valor do estoque (R$)", "Valor a comprar (R$)",
+                  "Valor serviços (R$)", "Total do item (R$)"],
+             [10, 12, 26, 28, 12, 12, 30, 16, 10, 14, 12, 14, 18, 20, 18, 18, 18])
     for o in orcamentos:
         for i in o["itens"]:
             ws.append([o["id"], o.get("criado_em") or "", o.get("cliente_nome") or "",
-                       o["titulo"], o["status"], i["nome"], i["unidade"],
+                       o["titulo"], o["status"],
+                       "Serviço" if i.get("tipo") == "servico" else "Material",
+                       i["nome"], i.get("projeto") or "", i["unidade"],
                        i["quantidade_necessaria"], i["do_estoque"], i["falta"],
                        round(i["valor_unitario"], 2), i["valor_estoque"],
-                       i["valor_comprar"], i["valor_total"]])
+                       i["valor_comprar"], i.get("valor_servico", 0),
+                       i["valor_total"]])
     if orcamentos:
         ws.append([])
         linha_total(ws, "TOTAL", {
-            12: sum(o["resumo"]["valor_estoque"] for o in orcamentos),
-            13: sum(o["resumo"]["valor_comprar"] for o in orcamentos),
-            14: sum(o["resumo"]["total"] for o in orcamentos),
+            14: sum(o["resumo"]["valor_estoque"] for o in orcamentos),
+            15: sum(o["resumo"]["valor_comprar"] for o in orcamentos),
+            16: sum(o["resumo"]["valor_servicos"] for o in orcamentos),
+            17: sum(o["resumo"]["total"] for o in orcamentos),
         })
-    formatar_dinheiro(ws, (11, 12, 13, 14))
+    formatar_dinheiro(ws, (13, 14, 15, 16, 17))
 
     # --- Faturamento / NFS-e ----------------------------------------------
     notas = listar_notas_fiscais()
