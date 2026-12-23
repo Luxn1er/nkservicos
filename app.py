@@ -469,6 +469,25 @@ def criar_banco():
                 valor_liquido REAL NOT NULL,
                 status TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS orcamentos (
+                id INTEGER PRIMARY KEY,
+                cliente_id INTEGER,
+                cliente_nome TEXT NOT NULL DEFAULT '',
+                titulo TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Pendente',
+                observacao TEXT NOT NULL DEFAULT '',
+                criado_por TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS orcamento_itens (
+                id INTEGER PRIMARY KEY,
+                orcamento_id INTEGER NOT NULL,
+                material_id INTEGER,
+                nome TEXT NOT NULL,
+                unidade TEXT NOT NULL DEFAULT 'un',
+                quantidade_necessaria REAL NOT NULL,
+                valor_unitario REAL NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS sistema_meta (
                 chave TEXT PRIMARY KEY,
                 valor TEXT NOT NULL
@@ -714,6 +733,146 @@ def buscar_material(material_id):
     try:
         linha = conexao.execute("SELECT * FROM materiais WHERE id = ?", (material_id,)).fetchone()
         return dict(linha) if linha else None
+    finally:
+        conexao.close()
+
+
+
+def calcular_itens_orcamento(itens):
+    """Completa cada item do orcamento com estoque, falta e valores.
+
+    Puxa a quantidade atual do estoque (material cadastrado) e calcula
+    quanto falta comprar. Se o mesmo material aparecer em mais de um
+    item, o estoque e repartido na ordem dos itens, sem contar duas
+    vezes. Material novo (sem cadastro) tem estoque 0: falta tudo.
+    Orcamento NAO da baixa no estoque; e so a conta.
+    """
+    restantes = {}
+    calculados = []
+    for item in itens:
+        item = dict(item)
+        material_id = item.get("material_id")
+        if material_id:
+            if material_id not in restantes:
+                material = buscar_material(material_id)
+                restantes[material_id] = float(material["quantidade"]) if material else 0.0
+            estoque = restantes[material_id]
+        else:
+            estoque = 0.0
+        necessaria = float(item["quantidade_necessaria"])
+        valor_unitario = float(item["valor_unitario"])
+        do_estoque = min(necessaria, estoque)
+        falta = max(0.0, necessaria - estoque)
+        if material_id:
+            restantes[material_id] = estoque - do_estoque
+        item["estoque"] = estoque
+        item["do_estoque"] = do_estoque
+        item["falta"] = falta
+        item["valor_estoque"] = round(do_estoque * valor_unitario, 2)
+        item["valor_comprar"] = round(falta * valor_unitario, 2)
+        item["valor_total"] = round(necessaria * valor_unitario, 2)
+        calculados.append(item)
+    return calculados
+
+
+def resumo_orcamento(itens):
+    """Totais do orcamento a partir dos itens ja calculados."""
+    return {
+        "total": round(sum(i["valor_total"] for i in itens), 2),
+        "valor_estoque": round(sum(i["valor_estoque"] for i in itens), 2),
+        "valor_comprar": round(sum(i["valor_comprar"] for i in itens), 2),
+        "itens_comprar": sum(1 for i in itens if i["falta"] > 0),
+    }
+
+
+def ler_itens_orcamento(form):
+    """Le os itens do formulario do orcamento. Devolve (itens, erro).
+
+    Cada linha: item_material_id (vazio = material novo digitado),
+    item_nome, item_unidade, item_quantidade e item_valor (unitario).
+    Material do estoque: nome e unidade vem do cadastro, pra nao
+    divergir do estoque. Linhas vazias sao ignoradas.
+    """
+    ids = form.getlist("item_material_id")
+    nomes = form.getlist("item_nome")
+    unidades = form.getlist("item_unidade")
+    quantidades = form.getlist("item_quantidade")
+    valores = form.getlist("item_valor")
+    itens = []
+    for material_id_txt, nome, unidade, qtd_txt, valor_txt in zip(
+            ids, nomes, unidades, quantidades, valores):
+        nome = (nome or "").strip()
+        unidade = (unidade or "").strip() or "un"
+        qtd_txt = str(qtd_txt or "").strip().replace(",", ".")
+        valor_txt = str(valor_txt or "").strip().replace(",", ".")
+        material_id_txt = str(material_id_txt or "").strip()
+        if not nome and not qtd_txt and not valor_txt and not material_id_txt:
+            continue
+        material = None
+        material_id = None
+        if material_id_txt:
+            try:
+                material_id = int(material_id_txt)
+            except ValueError:
+                material_id = None
+            material = buscar_material(material_id) if material_id else None
+            if not material:
+                return None, "Um material do estoque nao foi encontrado. Confira os itens."
+            nome = material["material"]
+            unidade = material["unidade"]
+        if not nome:
+            return None, "Preencha o nome de cada material do orcamento."
+        try:
+            quantidade = float(qtd_txt)
+            valor = float(valor_txt)
+        except ValueError:
+            return None, f'Quantidade e valor de "{nome}" tem que ser numeros.'
+        if quantidade <= 0:
+            return None, f'A quantidade de "{nome}" tem que ser maior que zero.'
+        if valor < 0:
+            return None, f'O valor de "{nome}" nao pode ser negativo.'
+        itens.append({
+            "material_id": material_id,
+            "nome": nome,
+            "unidade": unidade,
+            "quantidade_necessaria": quantidade,
+            "valor_unitario": round(valor, 2),
+        })
+    if not itens:
+        return None, "Adicione pelo menos um material no orcamento."
+    return itens, None
+
+
+def listar_orcamentos():
+    conexao = conectar()
+    try:
+        orcamentos = [dict(l) for l in conexao.execute(
+            "SELECT * FROM orcamentos ORDER BY id DESC")]
+        for orcamento in orcamentos:
+            itens = [dict(l) for l in conexao.execute(
+                "SELECT * FROM orcamento_itens WHERE orcamento_id = ? ORDER BY id",
+                (orcamento["id"],))]
+            orcamento["itens"] = calcular_itens_orcamento(itens)
+            orcamento["resumo"] = resumo_orcamento(orcamento["itens"])
+        return orcamentos
+    finally:
+        conexao.close()
+
+
+def buscar_orcamento(orcamento_id):
+    conexao = conectar()
+    try:
+        linha = conexao.execute(
+            "SELECT * FROM orcamentos WHERE id = ?", (orcamento_id,)).fetchone()
+        if not linha:
+            return None
+        orcamento = dict(linha)
+        itens = [dict(l) for l in conexao.execute(
+            "SELECT * FROM orcamento_itens WHERE orcamento_id = ? ORDER BY id",
+            (orcamento_id,))]
+        orcamento["itens"] = calcular_itens_orcamento(itens)
+        orcamento["resumo"] = resumo_orcamento(orcamento["itens"])
+        return orcamento
     finally:
         conexao.close()
 
@@ -1300,7 +1459,244 @@ def clientes():
                 conexao.close()
             return redirect(url_for("clientes"))
     return render_template("clientes.html", clientes=listar_clientes(),
-                           erro=erro, **contexto())
+                           erro=erro, aviso=request.args.get("aviso"), **contexto())
+
+
+
+def buscar_cliente(cliente_id):
+    conexao = conectar()
+    try:
+        linha = conexao.execute("SELECT * FROM clientes WHERE id = ?", (cliente_id,)).fetchone()
+        return dict(linha) if linha else None
+    finally:
+        conexao.close()
+
+
+@app.route("/clientes/<int:cliente_id>/editar", methods=["GET", "POST"])
+@login_obrigatorio
+def cliente_editar(cliente_id):
+    """Editar cliente: liberado para todos os usuarios logados."""
+    cliente = buscar_cliente(cliente_id)
+    if not cliente:
+        return redirect(url_for("clientes", aviso="nao_encontrado"))
+    erro = None
+    if request.method == "POST":
+        nome = (request.form.get("nome") or "").strip()
+        if not nome:
+            erro = "Preencha o nome do cliente."
+        else:
+            documento = (request.form.get("documento") or "").strip()
+            telefone = (request.form.get("telefone") or "").strip()
+            endereco = (request.form.get("endereco") or "").strip()
+            conexao = conectar()
+            try:
+                conexao.execute(
+                    "UPDATE clientes SET nome = ?, documento = ?, telefone = ?, endereco = ? WHERE id = ?",
+                    (nome, documento, telefone, endereco, cliente_id))
+                if nome != cliente["nome"]:
+                    # Obra guarda o cliente pelo nome; acompanha a troca
+                    # pra obra nao ficar orfa. Orcamento ligado tambem.
+                    conexao.execute("UPDATE obras SET cliente = ? WHERE cliente = ?",
+                                    (nome, cliente["nome"]))
+                    conexao.execute(
+                        "UPDATE orcamentos SET cliente_nome = ? WHERE cliente_id = ?",
+                        (nome, cliente_id))
+                conexao.commit()
+            finally:
+                conexao.close()
+            registrar_historico(
+                "Editar cliente",
+                f'Cliente "{cliente["nome"]}" editado'
+                + (f' para "{nome}"' if nome != cliente["nome"] else "") + ".")
+            return redirect(url_for("clientes", aviso="editado"))
+        cliente = dict(cliente, nome=(request.form.get("nome") or ""),
+                       documento=(request.form.get("documento") or ""),
+                       telefone=(request.form.get("telefone") or ""),
+                       endereco=(request.form.get("endereco") or ""))
+    return render_template("cliente_editar.html", cliente=cliente, erro=erro, **contexto())
+
+
+@app.route("/clientes/<int:cliente_id>/excluir", methods=["GET", "POST"])
+@login_obrigatorio
+def cliente_excluir(cliente_id):
+    """Excluir cliente: liberado para todos, com confirmacao.
+
+    Cliente com obra ligada NAO e apagado (quebraria gasto/historico):
+    bloqueia com mensagem. Orcamento ligado e desvinculado, mantendo
+    o nome do cliente gravado no orcamento.
+    """
+    cliente = buscar_cliente(cliente_id)
+    if not cliente:
+        return redirect(url_for("clientes", aviso="nao_encontrado"))
+    conexao = conectar()
+    try:
+        obras_ligadas = [dict(l) for l in conexao.execute(
+            "SELECT id, nome FROM obras WHERE cliente = ? ORDER BY id",
+            (cliente["nome"],))]
+    finally:
+        conexao.close()
+    if request.method == "POST":
+        if obras_ligadas:
+            return redirect(url_for("clientes", aviso="com_obra"))
+        conexao = conectar()
+        try:
+            conexao.execute(
+                "UPDATE orcamentos SET cliente_id = NULL WHERE cliente_id = ?",
+                (cliente_id,))
+            conexao.execute("DELETE FROM clientes WHERE id = ?", (cliente_id,))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico("Excluir cliente", f'Cliente "{cliente["nome"]}" excluido.')
+        return redirect(url_for("clientes", aviso="excluido"))
+    return render_template("cliente_excluir.html", cliente=cliente,
+                           obras_ligadas=obras_ligadas, **contexto())
+
+
+@app.route("/orcamento", methods=["GET", "POST"])
+@login_obrigatorio
+def orcamento():
+    erro = None
+    if request.method == "POST":
+        # Passo 1: confirma antes de criar. O orcamento puxa o que ja
+        # tem em estoque e mostra o que falta comprar; nada sai do
+        # estoque e nenhuma ordem de compra e gerada aqui.
+        itens, erro_itens = ler_itens_orcamento(request.form)
+        cliente_id_txt = (request.form.get("cliente_id") or "").strip()
+        cliente_id = None
+        cliente_nome = (request.form.get("cliente_nome") or "").strip()
+        if cliente_id_txt:
+            try:
+                cliente_id = int(cliente_id_txt)
+            except ValueError:
+                cliente_id = None
+            cliente = next((c for c in listar_clientes()
+                            if c["id"] == cliente_id), None)
+            if cliente and not cliente_nome:
+                cliente_nome = cliente["nome"]
+            elif not cliente:
+                cliente_id = None
+        dados = {
+            "cliente_id": cliente_id,
+            "cliente_nome": cliente_nome,
+            "titulo": (request.form.get("titulo") or "").strip(),
+            "observacao": (request.form.get("observacao") or "").strip(),
+            "itens": calcular_itens_orcamento(itens or []),
+        }
+        dados["resumo"] = resumo_orcamento(dados["itens"])
+        if not dados["titulo"]:
+            erro = "Preencha o titulo do orcamento."
+        elif erro_itens:
+            erro = erro_itens
+        else:
+            return render_template("orcamento_confirmar.html", dados=dados, **contexto())
+    return render_template("orcamento.html", orcamentos=listar_orcamentos(),
+                           clientes=listar_clientes(), materiais=listar_materiais(),
+                           erro=erro, aviso=request.args.get("aviso"), **contexto())
+
+
+@app.route("/orcamento/confirmar", methods=["POST"])
+@login_obrigatorio
+def orcamento_confirmar():
+    """Passo 2: cria o orcamento depois da confirmacao."""
+    itens, erro_itens = ler_itens_orcamento(request.form)
+    titulo = (request.form.get("titulo") or "").strip()
+    if not titulo or erro_itens:
+        return redirect(url_for("orcamento"))
+    cliente_id_txt = (request.form.get("cliente_id") or "").strip()
+    try:
+        cliente_id = int(cliente_id_txt) if cliente_id_txt else None
+    except ValueError:
+        cliente_id = None
+    cliente_nome = (request.form.get("cliente_nome") or "").strip()
+    observacao = (request.form.get("observacao") or "").strip()
+    calculados = calcular_itens_orcamento(itens)
+    resumo = resumo_orcamento(calculados)
+    conexao = conectar()
+    try:
+        cursor = conexao.execute(
+            "INSERT INTO orcamentos (cliente_id, cliente_nome, titulo, status, observacao, criado_por, criado_em) "
+            "VALUES (?, ?, ?, 'Pendente', ?, ?, ?)",
+            (cliente_id, cliente_nome, titulo, observacao,
+             session.get("nome") or "", date.today().isoformat()),
+        )
+        orcamento_id = cursor.lastrowid
+        conexao.executemany(
+            "INSERT INTO orcamento_itens (orcamento_id, material_id, nome, unidade, quantidade_necessaria, valor_unitario) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [(orcamento_id, i["material_id"], i["nome"], i["unidade"],
+              i["quantidade_necessaria"], i["valor_unitario"]) for i in itens],
+        )
+        conexao.commit()
+    finally:
+        conexao.close()
+    registrar_historico(
+        "Criar orcamento",
+        f'Orcamento nº {orcamento_id} "{titulo}" criado'
+        + (f" para {cliente_nome}" if cliente_nome else "")
+        + f' — total R$ {resumo["total"]:.2f} '
+        f'(estoque R$ {resumo["valor_estoque"]:.2f}, '
+        f'comprar R$ {resumo["valor_comprar"]:.2f}).')
+    return redirect(url_for("orcamento_detalhe", orcamento_id=orcamento_id))
+
+
+@app.route("/orcamento/<int:orcamento_id>")
+@login_obrigatorio
+def orcamento_detalhe(orcamento_id):
+    dados = buscar_orcamento(orcamento_id)
+    if not dados:
+        return redirect(url_for("orcamento", aviso="nao_encontrado"))
+    return render_template("orcamento_detalhe.html", orcamento=dados,
+                           aviso=request.args.get("aviso"), **contexto())
+
+
+@app.route("/orcamento/<int:orcamento_id>/status/<status>", methods=["GET", "POST"])
+@login_obrigatorio
+def orcamento_status(orcamento_id, status):
+    if status not in ("Pendente", "Aprovado", "Recusado"):
+        return redirect(url_for("orcamento"))
+    dados = buscar_orcamento(orcamento_id)
+    if not dados:
+        return redirect(url_for("orcamento", aviso="nao_encontrado"))
+    if request.method == "POST":
+        conexao = conectar()
+        try:
+            conexao.execute("UPDATE orcamentos SET status = ? WHERE id = ?",
+                            (status, orcamento_id))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico(
+            "Orcamento " + status.lower(),
+            f'Orcamento nº {orcamento_id} "{dados["titulo"]}" marcado como {status}.')
+        return redirect(url_for("orcamento_detalhe", orcamento_id=orcamento_id,
+                                aviso="status"))
+    return render_template("orcamento_acao_confirmar.html", orcamento=dados,
+                           acao="status", novo_status=status, **contexto())
+
+
+@app.route("/orcamento/<int:orcamento_id>/apagar", methods=["GET", "POST"])
+@login_obrigatorio
+def orcamento_apagar(orcamento_id):
+    dados = buscar_orcamento(orcamento_id)
+    if not dados:
+        return redirect(url_for("orcamento", aviso="nao_encontrado"))
+    if request.method == "POST":
+        conexao = conectar()
+        try:
+            conexao.execute("DELETE FROM orcamento_itens WHERE orcamento_id = ?",
+                            (orcamento_id,))
+            conexao.execute("DELETE FROM orcamentos WHERE id = ?", (orcamento_id,))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico(
+            "Apagar orcamento",
+            f'Orcamento nº {orcamento_id} "{dados["titulo"]}" apagado.')
+        return redirect(url_for("orcamento", aviso="apagado"))
+    return render_template("orcamento_acao_confirmar.html", orcamento=dados,
+                           acao="apagar", novo_status=None, **contexto())
+
 
 @app.route("/ordem-compra/<int:numero>/aprovar", methods=["POST"])
 @admin_obrigatorio
@@ -1783,6 +2179,30 @@ def exportar_excel_geral():
              [32, 22, 18, 40])
     for c in clientes:
         ws.append([c["nome"], c["documento"], c["telefone"], c["endereco"]])
+
+    # --- Orcamentos --------------------------------------------------------
+    orcamentos = listar_orcamentos()
+    ws = wb.create_sheet("Orçamentos")
+    preparar(ws, ["Número", "Data", "Cliente", "Título", "Status", "Material",
+                  "Unidade", "Qtd necessária", "Em estoque", "Falta comprar",
+                  "Valor unitário (R$)", "Valor do estoque (R$)",
+                  "Valor a comprar (R$)", "Total do item (R$)"],
+             [10, 12, 26, 28, 12, 28, 10, 14, 12, 14, 18, 20, 18, 18])
+    for o in orcamentos:
+        for i in o["itens"]:
+            ws.append([o["id"], o.get("criado_em") or "", o.get("cliente_nome") or "",
+                       o["titulo"], o["status"], i["nome"], i["unidade"],
+                       i["quantidade_necessaria"], i["do_estoque"], i["falta"],
+                       round(i["valor_unitario"], 2), i["valor_estoque"],
+                       i["valor_comprar"], i["valor_total"]])
+    if orcamentos:
+        ws.append([])
+        linha_total(ws, "TOTAL", {
+            12: sum(o["resumo"]["valor_estoque"] for o in orcamentos),
+            13: sum(o["resumo"]["valor_comprar"] for o in orcamentos),
+            14: sum(o["resumo"]["total"] for o in orcamentos),
+        })
+    formatar_dinheiro(ws, (11, 12, 13, 14))
 
     # --- Faturamento / NFS-e ----------------------------------------------
     notas = listar_notas_fiscais()
