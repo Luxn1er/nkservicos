@@ -88,8 +88,8 @@
             {% for o in obras %}<option>{{ o.nome }}</option>{% endfor %}
           </select>
           <div class="abas-valor" role="tablist" aria-label="Como lançar o valor dos itens">
-            <button type="button" class="aba-valor ativa" id="aba-unitario" onclick="trocarModoValor('unitario')">Por unidade<br><small>quantidade × valor unitário</small></button>
-            <button type="button" class="aba-valor" id="aba-total" onclick="trocarModoValor('total')">Valor total do item<br><small>valor fechado da linha</small></button>
+            <button type="button" class="aba-valor ativa" id="aba-unitario" onclick="trocarModoValor('unitario')">Por unidade</button>
+            <button type="button" class="aba-valor" id="aba-total" onclick="trocarModoValor('total')">Valor total</button>
           </div>
           <input type="hidden" name="modo_valor" id="modo-valor" value="unitario">
           <div class="itens-ordem" id="itens-ordem">
