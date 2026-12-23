@@ -34,7 +34,7 @@
       {% endfor %}
     </nav>
     <main class="conteudo">
-      <h1>{% if mostrar == "concluidas" %}Obras{% else %}Obras em andamento{% endif %}</h1>
+      <h1>{% if mostrar == "pausadas" %}Obras pausadas{% elif mostrar == "concluidas" %}Obras concluídas{% elif mostrar == "todas" %}Todas as obras{% else %}Obras em andamento{% endif %}</h1>
       {% if estoque_baixo %}
       <div class="alerta-estoque" role="alert">
         <div>
@@ -49,11 +49,12 @@
       </div>
       {% endif %}
       <div class="barra-pagina">
-        {% if mostrar == "concluidas" %}
-        <a class="link-suave" href="/obras">Mostrar só as em andamento</a>
-        {% elif total_concluidas %}
-        <a class="link-suave" href="/obras?mostrar=concluidas">Mostrar concluídas ({{ total_concluidas }})</a>
-        {% endif %}
+        <span class="abas-status">
+          <a class="aba-status{% if mostrar == 'andamento' %} ativa{% endif %}" href="/obras?mostrar=andamento">Em andamento ({{ contagens.andamento }})</a>
+          <a class="aba-status{% if mostrar == 'pausadas' %} ativa{% endif %}" href="/obras?mostrar=pausadas">Pausadas ({{ contagens.pausadas }})</a>
+          <a class="aba-status{% if mostrar == 'concluidas' %} ativa{% endif %}" href="/obras?mostrar=concluidas">Concluídas ({{ contagens.concluidas }})</a>
+          <a class="aba-status{% if mostrar == 'todas' %} ativa{% endif %}" href="/obras?mostrar=todas">Todas ({{ contagens.todas }})</a>
+        </span>
         <a class="link-suave" href="/clientes">Clientes</a>
         <a class="link-suave" href="/exportar-excel">Baixar Excel geral</a>
         <a class="btn-acao" href="/obras/nova">+ Nova obra</a>
@@ -62,12 +63,18 @@
         <table>
           <tr><th>Obra</th><th>Cliente</th><th>Valor da obra</th><th>Gasto total</th><th>Saldo</th><th>Status</th></tr>
           {% for o in obras %}
-          <tr><td><a href="/obras/{{ o.id }}">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td><span class="dinheiro">R$ {{ o.financeiro.gasto_total|brl }}</span></td><td><span class="dinheiro">R$ {{ o.financeiro.saldo|brl }}</span></td><td>{{ o.status }}</td></tr>
+          <tr><td><a href="/obras/{{ o.id }}">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td><span class="dinheiro">R$ {{ o.financeiro.gasto_total|brl }}</span></td><td><span class="dinheiro">R$ {{ o.financeiro.saldo|brl }}</span></td><td><span class="selo-status {% if o.status == 'Pausada' %}pausada{% elif o.status == 'Concluída' %}concluida{% else %}andamento{% endif %}">{{ o.status }}</span>
+          <form method="post" action="/obras/{{ o.id }}/status" class="form-status-obra">
+            <input type="hidden" name="voltar" value="lista"><input type="hidden" name="mostrar" value="{{ mostrar }}">
+            <select name="status" onchange="this.form.submit()" aria-label="Trocar status da obra">
+              {% for st in ["Em andamento", "Pausada", "Concluída"] %}<option value="{{ st }}" {% if o.status == st %}selected{% endif %}>{{ st }}</option>{% endfor %}
+            </select>
+          </form></td></tr>
           {% endfor %}
         </table>
       </div>
       {% if not obras %}
-      <p style="margin-top: 15px;">{% if mostrar == "concluidas" %}Nenhuma obra cadastrada ainda.{% else %}Nenhuma obra em andamento no momento.{% endif %} Cadastre um cliente e depois uma obra para começar.</p>
+      <p style="margin-top: 15px;">Nenhuma obra neste filtro. Cadastre um cliente e depois uma obra para começar.</p>
       {% endif %}
       <p class="nota-rodape">Gasto total = gasto base + NFS-e · Saldo = valor − gasto.</p>
     </main>

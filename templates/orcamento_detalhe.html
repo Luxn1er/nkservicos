@@ -59,6 +59,8 @@
         </table>
         <p style="padding: 0 15px; font-size: 13px; color: #666;">O estoque mostrado é o de agora. Salvar/aprovar o orçamento não dá baixa no estoque.</p>
         <div class="acoes-confirmar" style="padding: 15px;">
+          {% if orcamento.obra_id %}<a href="/obras/{{ orcamento.obra_id }}" class="btn-confirmar">Ver obra</a>
+          {% else %}<a href="/orcamento/{{ orcamento.id }}/virar-obra" class="btn-confirmar">Cliente aprovou — virar obra</a>{% endif %}
           {% if orcamento.status != "Aprovado" %}<a href="/orcamento/{{ orcamento.id }}/status/Aprovado" class="btn-confirmar">Aprovar</a>{% endif %}
           {% if orcamento.status != "Recusado" %}<a href="/orcamento/{{ orcamento.id }}/status/Recusado" class="btn-cancelar">Recusar</a>{% endif %}
           {% if orcamento.status != "Pendente" %}<a href="/orcamento/{{ orcamento.id }}/status/Pendente" class="btn-cancelar">Voltar p/ Pendente</a>{% endif %}

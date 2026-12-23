@@ -394,3 +394,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #86efac; border-c
   .form-orcamento .item-orcamento .item-nome { grid-column: 1 / -1; }
   .form-orcamento .item-info { grid-column: 1 / -1; text-align: left; }
 }
+
+.selo-status { border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: bold; white-space: nowrap; }
+.selo-status.andamento { background: #e8f5d8; color: #2e7d32; }
+.selo-status.pausada { background: #fff3cd; color: #8a6d00; }
+.selo-status.concluida { background: #e5e7eb; color: #4b5563; }
+.abas-status { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.aba-status { padding: 5px 12px; border-radius: 999px; background: #eef2e6; color: #2e7d32; font-size: 13px; font-weight: 600; text-decoration: none; }
+.aba-status.ativa { background: var(--green, #2e7d32); color: #fff; }
+.form-status-obra { margin-top: 6px; }
+.form-status-obra select { padding: 4px 6px; font-size: 13px; border: 1px solid #ccc; border-radius: 6px; max-width: 150px; }

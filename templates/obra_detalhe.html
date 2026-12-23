@@ -36,7 +36,17 @@
     <main class="conteudo">
       <h1>{{ obra.nome }}</h1>
       {% if criada %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra criada. Os materiais do estoque já foram retirados para ela e o pedido de compra, se criado, está Pendente aguardando o Financeiro.</p>{% endif %}
-      <p class="subtitulo">Cliente: {{ obra.cliente }} · Status: {{ obra.status }} · <a href="/obras">Voltar</a></p>
+      <p class="subtitulo">Cliente: {{ obra.cliente }} · <span class="selo-status {% if obra.status == 'Pausada' %}pausada{% elif obra.status == 'Concluída' %}concluida{% else %}andamento{% endif %}">{{ obra.status }}</span> · <a href="/obras">Voltar</a></p>
+      {% if criada == "orcamento" %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Cliente aprovou o orçamento e ele virou esta obra, em andamento. Material segue o fluxo normal de retirada/compra.</p>{% endif %}
+      <div class="painel" style="margin-bottom: 20px;">
+        <form method="post" action="/obras/{{ obra.id }}/status" class="filtro" style="flex-wrap: wrap; align-items: center;">
+          <label for="status-obra"><b>Status da obra</b></label>
+          <select id="status-obra" name="status">
+            {% for st in ["Em andamento", "Pausada", "Concluída"] %}<option value="{{ st }}" {% if obra.status == st %}selected{% endif %}>{{ st }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="btn-confirmar">Salvar status</button>
+        </form>
+      </div>
       <div class="painel" style="margin-bottom: 20px;">
         <h2>Financeiro da obra</h2>
         <table>

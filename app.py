@@ -524,6 +524,7 @@ def criar_banco():
             "ALTER TABLE orcamento_itens ADD COLUMN tipo TEXT NOT NULL DEFAULT 'material'",
             "ALTER TABLE orcamento_itens ADD COLUMN servico_id INTEGER",
             "ALTER TABLE orcamento_itens ADD COLUMN projeto TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE orcamentos ADD COLUMN obra_id INTEGER",
         ):
             try:
                 conexao.execute(_sql)
@@ -1353,17 +1354,25 @@ def obras():
     # Pagina inicial: mostra por padrao so as obras em andamento.
     # "?mostrar=concluidas" mostra todas (em andamento + concluidas),
     # para nenhuma obra ficar escondida para sempre.
-    mostrar = request.args.get("mostrar") or ""
+    mostrar = request.args.get("mostrar") or "andamento"
     todas = obras_com_financeiro()
-    if mostrar == "concluidas":
+    filtros = {"andamento": "Em andamento", "pausadas": "Pausada",
+               "concluidas": "Concluída"}
+    if mostrar == "todas":
         lista = todas
+    elif mostrar in filtros:
+        lista = [o for o in todas if (o.get("status") or "") == filtros[mostrar]]
     else:
         mostrar = "andamento"
-        lista = [o for o in todas if (o.get("status") or "") != "Concluída"]
+        lista = [o for o in todas if (o.get("status") or "") == "Em andamento"]
     ctx = contexto()
     ctx["obras"] = lista
     ctx["mostrar"] = mostrar
-    ctx["total_concluidas"] = sum(1 for o in todas if (o.get("status") or "") == "Concluída")
+    ctx["contagens"] = {chave: sum(1 for o in todas
+                        if (o.get("status") or "") == status)
+                        for chave, status in filtros.items()}
+    ctx["contagens"]["todas"] = len(todas)
+    ctx["total_concluidas"] = ctx["contagens"]["concluidas"]
     return render_template("obras.html", **ctx)
 
 @app.route("/obras/<int:obra_id>")
@@ -1892,6 +1901,102 @@ def lpu_excluir(servico_id):
                             f'Servico "{servico["descricao"]}" excluido da LPU.')
         return redirect(url_for("lpu", aviso="excluido"))
     return render_template("lpu_excluir.html", servico=servico, **contexto())
+
+
+
+STATUS_OBRA = ("Em andamento", "Pausada", "Concluída")
+
+
+@app.route("/obras/<int:obra_id>/status", methods=["POST"])
+@login_obrigatorio
+def obra_status(obra_id):
+    obra = obra_por_id(obra_id)
+    if not obra:
+        return "Obra nao encontrada.", 404
+    novo = (request.form.get("status") or "").strip()
+    if novo not in STATUS_OBRA:
+        return redirect(url_for("obra_detalhe", obra_id=obra_id))
+    if novo != obra["status"]:
+        conexao = conectar()
+        try:
+            conexao.execute("UPDATE obras SET status = ? WHERE id = ?",
+                            (novo, obra_id))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico(
+            "Status da obra",
+            f'Obra "{obra["nome"]}" mudou de {obra["status"]} para {novo}.')
+    destino = request.form.get("voltar") or ""
+    if destino == "lista":
+        return redirect(url_for("obras", mostrar=request.form.get("mostrar") or "andamento"))
+    return redirect(url_for("obra_detalhe", obra_id=obra_id))
+
+
+@app.route("/orcamento/<int:orcamento_id>/virar-obra", methods=["GET", "POST"])
+@login_obrigatorio
+def orcamento_virar_obra(orcamento_id):
+    dados = buscar_orcamento(orcamento_id)
+    if not dados:
+        return redirect(url_for("orcamento", aviso="nao_encontrado"))
+    if dados.get("obra_id"):
+        return redirect(url_for("obra_detalhe", obra_id=dados["obra_id"]))
+    if request.method == "POST":
+        cliente_nome = (dados.get("cliente_nome") or "").strip()
+        conexao = conectar()
+        try:
+            # Reconfere dentro da transacao pra nao virar obra duas vezes.
+            atual = conexao.execute(
+                "SELECT obra_id FROM orcamentos WHERE id = ?",
+                (orcamento_id,)).fetchone()
+            if atual and atual["obra_id"]:
+                return redirect(url_for("obra_detalhe", obra_id=atual["obra_id"]))
+            cliente_id = dados.get("cliente_id")
+            if cliente_id:
+                linha = conexao.execute(
+                    "SELECT nome FROM clientes WHERE id = ?", (cliente_id,)).fetchone()
+                if linha:
+                    cliente_nome = linha["nome"]
+                else:
+                    cliente_id = None
+            if not cliente_id and cliente_nome:
+                linha = conexao.execute(
+                    "SELECT id FROM clientes WHERE lower(nome) = lower(?)",
+                    (cliente_nome,)).fetchone()
+                if linha:
+                    cliente_id = linha["id"]
+                else:
+                    cursor = conexao.execute(
+                        "INSERT INTO clientes (nome, documento, telefone, endereco) "
+                        "VALUES (?, '', '', '')", (cliente_nome,))
+                    cliente_id = cursor.lastrowid
+            nome_obra = dados["titulo"]
+            existe = conexao.execute(
+                "SELECT id FROM obras WHERE lower(nome) = lower(?)",
+                (nome_obra,)).fetchone()
+            if existe:
+                nome_obra = f'{nome_obra} (orcamento nº {orcamento_id})'
+            cursor = conexao.execute(
+                "INSERT INTO obras (cliente, nome, valor, gasto, status) "
+                "VALUES (?, ?, ?, 0, 'Em andamento')",
+                (cliente_nome, nome_obra, dados["resumo"]["total"]))
+            obra_id = cursor.lastrowid
+            conexao.execute(
+                "UPDATE orcamentos SET status = 'Aprovado', obra_id = ?, "
+                "cliente_id = COALESCE(cliente_id, ?) WHERE id = ?",
+                (obra_id, cliente_id, orcamento_id))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico(
+            "Orcamento virou obra",
+            f'Cliente aprovou o orcamento nº {orcamento_id} "{dados["titulo"]}"'
+            + (f" de {cliente_nome}" if cliente_nome else "")
+            + f' — virou a obra "{nome_obra}" '
+            f'(R$ {dados["resumo"]["total"]:.2f}, Em andamento).')
+        return redirect(url_for("obra_detalhe", obra_id=obra_id, criada="orcamento"))
+    return render_template("orcamento_virar_obra.html", orcamento=dados,
+                           **contexto())
 
 
 @app.route("/ordem-compra/<int:numero>/aprovar", methods=["POST"])
