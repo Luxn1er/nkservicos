@@ -86,7 +86,7 @@
           </span>
           <select name="obra">
             <option value="">Obra (opcional)</option>
-            {% for o in obras %}<option>{{ o.nome }}</option>{% endfor %}
+            {% for o in obras %}<option {% if obra_selecionada == o.nome %}selected{% endif %}>{{ o.nome }}</option>{% endfor %}
           </select>
           <div class="abas-valor" role="tablist" aria-label="Como lançar o valor dos itens">
             <button type="button" class="aba-valor ativa" id="aba-unitario" onclick="trocarModoValor('unitario')">Por unidade</button>

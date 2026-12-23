@@ -39,12 +39,10 @@
         <table>
           <tr><th>Orçamento</th><td>nº {{ orcamento.id }} — {{ orcamento.titulo }}</td></tr>
           <tr><th>Cliente</th><td>{{ orcamento.cliente_nome or "—" }}</td></tr>
-          <tr><th>Material (estoque)</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_estoque|brl }}</span></td></tr>
-          <tr><th>Material (comprar)</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_comprar|brl }}</span></td></tr>
-          <tr><th>Serviços</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_servicos|brl }}</span></td></tr>
+          {% if orcamento.resumo.tem_material_antigo %}<tr><th>Serviços</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_servicos|brl }}</span></td></tr>{% endif %}
           <tr><th><b>Total / valor da obra</b></th><td><b><span class="dinheiro">R$ {{ orcamento.resumo.total|brl }}</span></b></td></tr>
         </table>
-        <p style="padding: 15px; font-size: 15px; background: #fff8e1;">Ao confirmar, o orçamento fica <b>Aprovado</b> e vira uma <b>obra em andamento</b> com esse valor. Não dá baixa no estoque nem gera ordem de compra.</p>
+        <p style="padding: 15px; font-size: 15px; background: #fff8e1;">Ao confirmar, o orçamento fica <b>Aprovado</b> e vira uma <b>obra em andamento</b> com esse valor. Depois, na obra, você abre ordem de compra ou usa material do estoque.</p>
         <div class="acoes-confirmar" style="padding: 0 15px 15px;">
           <form method="post" action="/orcamento/{{ orcamento.id }}/virar-obra">
             <button type="submit" class="btn-confirmar">Confirmar — virar obra</button>

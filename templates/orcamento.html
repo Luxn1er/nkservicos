@@ -35,7 +35,7 @@
     <main class="conteudo">
 
       <h1>Orçamento</h1>
-      <p class="subtitulo">Monte o orçamento com material do estoque, material a comprar e serviços da LPU. Não dá baixa no estoque.</p>
+      <p class="subtitulo">Orçamento só de serviços da LPU. Material se resolve depois, na obra.</p>
       {% if aviso == "apagado" %}
       <p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Orçamento apagado.</p>
       {% elif aviso == "nao_encontrado" %}
@@ -53,27 +53,10 @@
           </select>
           <input type="text" name="cliente_nome" placeholder="ou digite o nome do cliente">
           <input type="text" name="observacao" placeholder="Observação (opcional)">
-          <div class="itens-ordem" id="itens-orcamento">
-            <div class="item-linha item-orcamento">
-              <select name="item_material_id" class="item-material-id" onchange="escolherMaterialOrcamento(this)">
-                <option value="">Material novo (digitar abaixo)</option>
-                {% for m in materiais %}
-                <option value="{{ m.id }}" data-nome="{{ m.material }}" data-unidade="{{ m.unidade }}" data-estoque="{{ m.quantidade }}" data-custo="{{ m.custo_medio }}">{{ m.material }} — estoque: {{ m.quantidade }} {{ m.unidade }} (custo R$ {{ m.custo_medio|brl }})</option>
-                {% endfor %}
-              </select>
-              <input type="text" name="item_nome" class="item-nome" placeholder="Nome do material">
-              <input type="text" name="item_unidade" class="item-unidade" placeholder="Unidade (un, saco, m...)">
-              <input type="number" step="any" min="0" name="item_quantidade" class="item-quantidade" placeholder="Qtd necessária" oninput="atualizarOrcamento()">
-              <input type="number" step="0.01" min="0" name="item_valor" class="item-valor" placeholder="Valor unitário R$" oninput="atualizarOrcamento()">
-              <span class="item-info"></span>
-              <button type="button" class="btn-remover-item" title="Remover item" aria-label="Remover item" onclick="removerItemOrcamento(this)">✕</button>
-            </div>
-          </div>
-
           <div class="itens-ordem" id="itens-servicos">
             <div class="item-linha item-servico">
               <select name="servico_item_id" class="servico-id" onchange="escolherServicoOrcamento(this)">
-                <option value="">Serviço da LPU (opcional)</option>
+                <option value="">Escolha o serviço da LPU</option>
                 {% for s in servicos %}
                 <option value="{{ s.id }}" data-nome="{{ s.descricao }}" data-unidade="{{ s.unidade }}" data-valor="{{ s.valor }}">{{ s.descricao }}{% if s.projeto %} — {{ s.projeto }}{% endif %} (R$ {{ s.valor|brl }}/{{ s.unidade }})</option>
                 {% endfor %}
@@ -86,7 +69,6 @@
           </div>
           {% if not servicos %}<p style="font-size: 13px; color: #666;">Nenhum serviço na LPU ainda. Cadastre em <a href="/lpu">LPU Serviços</a> pra cobrar pelos serviços aqui.</p>{% endif %}
           <div class="itens-acoes">
-            <button type="button" class="btn-adicionar-item" onclick="adicionarItemOrcamento()">+ Adicionar material</button>
             <button type="button" class="btn-adicionar-item" onclick="adicionarServicoOrcamento()">+ Adicionar serviço</button>
             <span class="total-ordem" id="resumo-orcamento">Total: <b>R$ 0,00</b></span>
           </div>
@@ -96,11 +78,11 @@
       <div class="painel">
         <h2>Orçamentos</h2>
         <table>
-          <tr><th>Nº</th><th>Título</th><th>Cliente</th><th>Data</th><th>Status</th><th>Do estoque</th><th>A comprar</th><th>Serviços</th><th>Total</th></tr>
+          <tr><th>Nº</th><th>Título</th><th>Cliente</th><th>Data</th><th>Status</th><th>Total (serviços)</th></tr>
           {% for o in orcamentos %}
-          <tr><td>{{ o.id }}</td><td><a href="/orcamento/{{ o.id }}">{{ o.titulo }}</a></td><td>{{ o.cliente_nome or "—" }}</td><td>{{ o.criado_em }}</td><td>{{ o.status }}</td><td><span class="dinheiro">R$ {{ o.resumo.valor_estoque|brl }}</span></td><td><span class="dinheiro">R$ {{ o.resumo.valor_comprar|brl }}</span></td><td><span class="dinheiro">R$ {{ o.resumo.valor_servicos|brl }}</span></td><td><span class="dinheiro">R$ {{ o.resumo.total|brl }}</span></td></tr>
+          <tr><td>{{ o.id }}</td><td><a href="/orcamento/{{ o.id }}">{{ o.titulo }}</a></td><td>{{ o.cliente_nome or "—" }}</td><td>{{ o.criado_em }}</td><td>{{ o.status }}</td><td><span class="dinheiro">R$ {{ o.resumo.total|brl }}</span></td></tr>
           {% else %}
-          <tr><td colspan="9">Nenhum orçamento ainda. Crie o primeiro no formulário acima.</td></tr>
+          <tr><td colspan="6">Nenhum orçamento ainda. Crie o primeiro no formulário acima.</td></tr>
           {% endfor %}
         </table>
       </div>
@@ -109,39 +91,6 @@
 
   <script>
     function dinheiro(v) { return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
-    function escolherMaterialOrcamento(select) {
-      var linha = select.closest('.item-linha');
-      var opcao = select.options[select.selectedIndex];
-      var nome = linha.querySelector('.item-nome');
-      if (select.value) {
-        nome.value = opcao.dataset.nome;
-        nome.readOnly = true;
-        linha.querySelector('.item-unidade').value = opcao.dataset.unidade;
-        linha.querySelector('.item-valor').value = opcao.dataset.custo;
-      } else {
-        nome.readOnly = false;
-        nome.value = '';
-      }
-      atualizarOrcamento();
-    }
-    function adicionarItemOrcamento() {
-      var lista = document.getElementById('itens-orcamento');
-      var linha = lista.querySelector('.item-linha').cloneNode(true);
-      linha.querySelectorAll('input').forEach(function (i) { i.value = ''; i.readOnly = false; });
-      linha.querySelector('select').value = '';
-      linha.querySelector('.item-info').textContent = '';
-      lista.appendChild(linha);
-    }
-    function removerItemOrcamento(botao) {
-      var lista = document.getElementById('itens-orcamento');
-      if (lista.querySelectorAll('.item-linha').length > 1) {
-        botao.closest('.item-linha').remove();
-      } else {
-        botao.closest('.item-linha').querySelectorAll('input').forEach(function (i) { i.value = ''; i.readOnly = false; });
-        botao.closest('.item-linha').querySelector('select').value = '';
-      }
-      atualizarOrcamento();
-    }
     function escolherServicoOrcamento(select) {
       var linha = select.closest('.item-linha');
       var opcao = select.options[select.selectedIndex];
@@ -167,41 +116,18 @@
       atualizarOrcamento();
     }
     function atualizarOrcamento() {
-      var total = 0, doEstoque = 0, comprar = 0, servicos = 0, restantes = {};
-      document.querySelectorAll('#itens-orcamento .item-linha').forEach(function (linha) {
-        var select = linha.querySelector('.item-material-id');
-        var qtd = parseFloat(linha.querySelector('.item-quantidade').value) || 0;
-        var valor = parseFloat(linha.querySelector('.item-valor').value) || 0;
-        var estoque = 0;
-        if (select.value) {
-          if (!(select.value in restantes)) {
-            restantes[select.value] = parseFloat(select.options[select.selectedIndex].dataset.estoque) || 0;
-          }
-          estoque = restantes[select.value];
-        }
-        var usa = Math.min(qtd, estoque);
-        var falta = Math.max(0, qtd - estoque);
-        if (select.value) restantes[select.value] = estoque - usa;
-        total += qtd * valor; doEstoque += usa * valor; comprar += falta * valor;
-        var info = linha.querySelector('.item-info');
-        if (qtd > 0) {
-          info.textContent = (falta > 0 ? 'comprar ' + falta + ' · ' : 'tem em estoque · ') + dinheiro(qtd * valor);
-          info.className = 'item-info ' + (falta > 0 ? 'selo-comprar' : 'selo-estoque');
-        } else { info.textContent = ''; info.className = 'item-info'; }
-      });
+      var total = 0;
       document.querySelectorAll('#itens-servicos .item-linha').forEach(function (linha) {
         var qtd = parseFloat(linha.querySelector('.servico-quantidade').value) || 0;
         var valor = parseFloat(linha.querySelector('.servico-valor').value) || 0;
-        servicos += qtd * valor;
+        total += qtd * valor;
         var info = linha.querySelector('.item-info');
         if (qtd > 0 && linha.querySelector('.servico-id').value) {
           info.textContent = 'serviço · ' + dinheiro(qtd * valor);
           info.className = 'item-info selo-estoque';
         } else { info.textContent = ''; info.className = 'item-info'; }
       });
-      total += servicos;
-      document.getElementById('resumo-orcamento').innerHTML =
-        'Total: <b>' + dinheiro(total) + '</b> · do estoque ' + dinheiro(doEstoque) + ' · a comprar ' + dinheiro(comprar) + ' · serviços ' + dinheiro(servicos);
+      document.getElementById('resumo-orcamento').innerHTML = 'Total: <b>' + dinheiro(total) + '</b>';
     }
     document.addEventListener('DOMContentLoaded', atualizarOrcamento);
   </script>

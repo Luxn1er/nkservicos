@@ -40,7 +40,7 @@
       <p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Status atualizado para {{ orcamento.status }}.</p>
       {% endif %}
       <div class="painel" style="margin-bottom: 20px;">
-        <h2>Materiais e serviços</h2>
+        <h2>Serviços{% if orcamento.resumo.tem_material_antigo %} e material (orçamento antigo){% endif %}</h2>
         <table>
           <tr><th>Item</th><th>Quantidade</th><th>Em estoque</th><th>Situação</th><th>Valor unit.</th><th>Total</th></tr>
           {% for i in orcamento.itens %}
@@ -50,13 +50,15 @@
           {% endfor %}
         </table>
         <table>
-          <tr><th>Material (estoque)</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_estoque|brl }}</span></td></tr>
-          <tr><th>Material (comprar)</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_comprar|brl }}</span></td></tr>
+          {% if orcamento.resumo.tem_material_antigo %}
+          <tr><th>Material antigo (estoque)</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_estoque|brl }}</span></td></tr>
+          <tr><th>Material antigo (comprar)</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_comprar|brl }}</span></td></tr>
           <tr><th>Serviços</th><td><span class="dinheiro">R$ {{ orcamento.resumo.valor_servicos|brl }}</span></td></tr>
+          {% endif %}
           <tr><th><b>Total do orçamento</b></th><td><b><span class="dinheiro">R$ {{ orcamento.resumo.total|brl }}</span></b></td></tr>
           {% if orcamento.observacao %}<tr><th>Observação</th><td>{{ orcamento.observacao }}</td></tr>{% endif %}
         </table>
-        <p style="padding: 0 15px; font-size: 13px; color: #666;">O estoque mostrado é o de agora. Salvar/aprovar o orçamento não dá baixa no estoque.</p>
+        {% if orcamento.resumo.tem_material_antigo %}<p style="padding: 0 15px; font-size: 13px; color: #666;">Itens de material são de orçamento antigo e continuam no total. Orçamento novo é só de serviços.</p>{% endif %}
         <div class="acoes-confirmar" style="padding: 15px;">
           {% if orcamento.obra_id %}<a href="/obras/{{ orcamento.obra_id }}" class="btn-confirmar">Ver obra</a>
           {% else %}<a href="/orcamento/{{ orcamento.id }}/virar-obra" class="btn-confirmar">Cliente aprovou — virar obra</a>{% endif %}

@@ -43,33 +43,22 @@
           {% if dados.observacao %}<tr><th>Observação</th><td>{{ dados.observacao }}</td></tr>{% endif %}
           {% for i in dados.itens %}
           <tr><th>{{ i.nome }}</th><td>{{ i.quantidade_necessaria }} {{ i.unidade }} × <span class="dinheiro">R$ {{ i.valor_unitario|brl }}</span> = <span class="dinheiro">R$ {{ i.valor_total|brl }}</span><br>
-          {% if i.tipo == "servico" %}<span class="selo-estoque">serviço{% if i.projeto %} · {{ i.projeto }}{% endif %}</span>
-          {% elif i.falta > 0 %}<span class="selo-comprar">comprar {{ i.falta }} {{ i.unidade }}</span> <span class="dinheiro">(R$ {{ i.valor_comprar|brl }})</span>{% if i.do_estoque > 0 %} · do estoque {{ i.do_estoque }} <span class="dinheiro">(R$ {{ i.valor_estoque|brl }})</span>{% endif %}
-          {% else %}<span class="selo-estoque">tem em estoque</span>{% endif %}</td></tr>
+          <span class="selo-estoque">serviço{% if i.projeto %} · {{ i.projeto }}{% endif %}</span></td></tr>
           {% endfor %}
-          <tr><th>Material (estoque)</th><td><span class="dinheiro">R$ {{ dados.resumo.valor_estoque|brl }}</span></td></tr>
-          <tr><th>Material (comprar)</th><td><span class="dinheiro">R$ {{ dados.resumo.valor_comprar|brl }}</span></td></tr>
-          <tr><th>Serviços</th><td><span class="dinheiro">R$ {{ dados.resumo.valor_servicos|brl }}</span></td></tr>
           <tr><th><b>Total do orçamento</b></th><td><b><span class="dinheiro">R$ {{ dados.resumo.total|brl }}</span></b></td></tr>
         </table>
-        <p style="padding: 15px; font-size: 15px; background: #fff8e1;">Salvar o orçamento <b>não dá baixa no estoque</b> nem gera ordem de compra. É só a conta do que tem e do que falta comprar.</p>
+        <p style="padding: 15px; font-size: 15px; background: #fff8e1;">Orçamento só de serviços. Aprovado pelo cliente, ele vira obra — aí sim entra material, por retirada do estoque ou ordem de compra.</p>
         <div class="acoes-confirmar" style="padding: 0 15px 15px;">
           <form method="post" action="/orcamento/confirmar">
             <input type="hidden" name="titulo" value="{{ dados.titulo }}">
             <input type="hidden" name="cliente_id" value="{{ dados.cliente_id or '' }}">
             <input type="hidden" name="cliente_nome" value="{{ dados.cliente_nome }}">
             <input type="hidden" name="observacao" value="{{ dados.observacao }}">
-            {% for i in dados.itens %}{% if i.tipo != "servico" %}
-            <input type="hidden" name="item_material_id" value="{{ i.material_id or '' }}">
-            <input type="hidden" name="item_nome" value="{{ i.nome }}">
-            <input type="hidden" name="item_unidade" value="{{ i.unidade }}">
-            <input type="hidden" name="item_quantidade" value="{{ i.quantidade_necessaria }}">
-            <input type="hidden" name="item_valor" value="{{ i.valor_unitario }}">
-            {% else %}
+            {% for i in dados.itens %}
             <input type="hidden" name="servico_item_id" value="{{ i.servico_id }}">
             <input type="hidden" name="servico_quantidade" value="{{ i.quantidade_necessaria }}">
             <input type="hidden" name="servico_valor" value="{{ i.valor_unitario }}">
-            {% endif %}{% endfor %}
+            {% endfor %}
             <button type="submit" class="btn-confirmar">Confirmar orçamento</button>
           </form>
           <a href="/orcamento" class="btn-cancelar">Cancelar</a>

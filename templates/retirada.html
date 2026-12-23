@@ -53,7 +53,7 @@
         <form method="post" action="/retirada" class="filtro" style="flex-wrap: wrap;">
           <select name="obra" required>
             <option value="">Escolha a obra</option>
-            {% for o in obras %}<option>{{ o.nome }}</option>{% endfor %}
+            {% for o in obras %}<option {% if obra_selecionada == o.nome %}selected{% endif %}>{{ o.nome }}</option>{% endfor %}
           </select>
           <select name="material" required>
             <option value="">Escolha o material</option>
