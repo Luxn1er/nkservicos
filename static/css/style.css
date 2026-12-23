@@ -355,3 +355,29 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #86efac; border-c
 @media (max-width: 768px) {
   .alerta-estoque { flex-direction: column; gap: 10px; }
 }
+
+/* Ordem de compra com varios itens do mesmo fornecedor */
+.form-ordem .itens-ordem { grid-column: 1 / -1; display: grid; gap: 10px; }
+.form-ordem .item-linha { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 10px; align-items: center; }
+.form-ordem .btn-remover-item { width: 38px; height: 38px; padding: 0; background: #ececec; color: #a00; border: 1px solid #ccc; border-radius: 6px; cursor: pointer; font-size: 15px; }
+.form-ordem .itens-acoes { grid-column: 1 / -2; display: flex; gap: 15px; align-items: center; flex-wrap: wrap; }
+.form-ordem .btn-adicionar-item { background: #fff; color: #b9770e; border: 1px dashed #f39c12; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 14px; font-weight: bold; min-height: 38px; }
+.form-ordem .total-ordem { font-size: 15px; }
+@media (max-width: 768px) {
+  .form-ordem .item-linha { grid-template-columns: 1fr 1fr auto; }
+  .form-ordem .item-linha .item-material { grid-column: 1 / -1; }
+  .form-ordem .btn-remover-item { width: 44px; height: 44px; }
+  .form-ordem .itens-acoes { grid-column: 1 / -1; }
+}
+
+/* Abas de lancamento do valor: por unidade ou valor total do item */
+.form-ordem .abas-valor { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form-ordem .aba-valor { background: #f4f4f4; color: #555; border: 1px solid #ccc; border-radius: 8px; padding: 10px; cursor: pointer; font-size: 15px; font-weight: bold; min-height: 52px; line-height: 1.25; }
+.form-ordem .aba-valor small { font-weight: normal; font-size: 12px; }
+.form-ordem .aba-valor.ativa { background: #fdf3e0; color: #b9770e; border: 2px solid #f39c12; }
+.form-ordem .item-linha { grid-template-columns: 2fr 1fr 1fr auto auto; }
+.form-ordem .item-subtotal { font-size: 14px; font-weight: bold; white-space: nowrap; min-width: 86px; text-align: right; }
+@media (max-width: 768px) {
+  .form-ordem .item-linha { grid-template-columns: 1fr 1fr auto; }
+  .form-ordem .item-subtotal { grid-column: 1 / -1; text-align: left; }
+}

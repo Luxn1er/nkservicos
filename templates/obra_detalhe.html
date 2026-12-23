@@ -63,7 +63,7 @@
         <table>
           <tr><th>Nº</th><th>Fornecedor</th><th>Item</th><th>Valor</th><th>Status</th><th>Comprovante</th></tr>
           {% for o in ordens %}
-          <tr><td>{{ o.numero }}</td><td>{{ o.fornecedor }}</td><td>{{ o.material }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td>{{ o.status }}</td><td>{% if o.comprovante_arquivo %}<a href="/ordem-compra/{{ o.numero }}/comprovante" target="_blank" rel="noopener">Ver comprovante</a>{% else %}—{% endif %}</td></tr>
+          <tr><td>{{ o.numero }}</td><td>{{ o.fornecedor }}</td><td>{% for i in o.itens %}{{ i.material }} — {{ i.quantidade }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td>{{ o.status }}</td><td>{% if o.comprovante_arquivo %}<a href="/ordem-compra/{{ o.numero }}/comprovante" target="_blank" rel="noopener">Ver comprovante</a>{% else %}—{% endif %}</td></tr>
           {% else %}
           <tr><td colspan="6">Nenhuma ordem de compra para esta obra.</td></tr>
           {% endfor %}

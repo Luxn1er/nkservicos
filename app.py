@@ -416,6 +416,13 @@ def criar_banco():
                 valor REAL NOT NULL,
                 status TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS ordem_compra_itens (
+                id INTEGER PRIMARY KEY,
+                ordem_numero INTEGER NOT NULL,
+                material TEXT NOT NULL,
+                quantidade TEXT NOT NULL,
+                valor REAL NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS retiradas (
                 id INTEGER PRIMARY KEY,
                 obra TEXT NOT NULL,
@@ -590,10 +597,90 @@ def listar_obras():
         conexao.close()
 
 
+def itens_da_ordem(conexao, ordem):
+    """Itens de uma ordem de compra (uma ordem pode ter varios materiais
+    do mesmo fornecedor). Ordem antiga, criada antes dos itens, nao tem
+    linhas na tabela de itens: vale o item unico do cabecalho."""
+    linhas = [dict(l) for l in conexao.execute(
+        "SELECT material, quantidade, valor FROM ordem_compra_itens "
+        "WHERE ordem_numero = ? ORDER BY id", (ordem["numero"],)).fetchall()]
+    if linhas:
+        return linhas
+    return [{"material": ordem["material"], "quantidade": ordem["quantidade"],
+             "valor": ordem["valor"]}]
+
+
+def resumo_itens(itens):
+    """Texto curto dos itens, para historico e telas resumidas."""
+    return "; ".join(
+        f'{i["material"]} ({i["quantidade"]}, R$ {i["valor"]:.2f})' for i in itens)
+
+
+def ler_itens_formulario(form, tipo):
+    """Le os itens do formulario da ordem de compra.
+
+    Cada linha tem item_material, item_quantidade e item_valor. Duas
+    abas no formulario: modo_valor="total" (item_valor e o TOTAL da
+    linha) ou modo_valor="unitario" (item_valor e o preco de UMA
+    unidade e o total da linha e quantidade x unitario, ex.: 30 telhas
+    x R$ 10 = R$ 300). Linhas totalmente vazias sao ignoradas; linha
+    preenchida pela metade e erro. Devolve (itens, erro). Tambem aceita
+    o formulario antigo de um item so (material/descricao, quantidade,
+    valor), para nada quebrar.
+    """
+    nomes = form.getlist("item_material")
+    quantidades = form.getlist("item_quantidade")
+    valores = form.getlist("item_valor")
+    if not nomes:
+        nome = (form.get("descricao") if tipo == "outros"
+                else form.get("material") or "")
+        nomes = [(nome or "").strip()]
+        quantidades = [(form.get("quantidade") or "").strip()]
+        valores = [form.get("valor") or ""]
+    itens = []
+    for nome, quantidade, valor_txt in zip(nomes, quantidades, valores):
+        nome = (nome or "").strip()
+        quantidade = (quantidade or "").strip()
+        valor_txt = str(valor_txt or "").strip().replace(",", ".")
+        if not nome and not quantidade and not valor_txt:
+            continue
+        if not nome or not quantidade or not valor_txt:
+            return None, ("Preencha material, quantidade e valor de "
+                          "cada item da ordem (ou apague a linha vazia).")
+        try:
+            valor = float(valor_txt)
+        except ValueError:
+            valor = 0
+        if valor <= 0:
+            return None, f'O valor do item "{nome}" tem que ser maior que zero.'
+        qtd_num, _unidade = extrair_quantidade(quantidade)
+        if tipo == "material" and (qtd_num is None or qtd_num <= 0):
+            return None, (f'A quantidade de "{nome}" tem que comecar '
+                          "com um numero, tipo 20 ou 20 sacos.")
+        item = {"material": nome, "quantidade": quantidade}
+        if (form.get("modo_valor") or "total") == "unitario":
+            if qtd_num is None or qtd_num <= 0:
+                return None, (f'Para multiplicar pelo valor unitario, a '
+                              f'quantidade de "{nome}" tem que comecar com '
+                              "um numero, tipo 30 ou 30 telhas.")
+            item["valor_unitario"] = round(valor, 2)
+            item["valor"] = round(qtd_num * valor, 2)
+        else:
+            item["valor"] = round(valor, 2)
+        itens.append(item)
+    if not itens:
+        return None, "Adicione pelo menos um material na ordem de compra."
+    return itens, None
+
+
 def listar_ordens():
     conexao = conectar()
     try:
-        return [normalizar_ordem(linha) for linha in conexao.execute("SELECT * FROM ordens_compra ORDER BY numero")]
+        ordens = [normalizar_ordem(linha) for linha in
+                  conexao.execute("SELECT * FROM ordens_compra ORDER BY numero")]
+        for ordem in ordens:
+            ordem["itens"] = itens_da_ordem(conexao, ordem)
+        return ordens
     finally:
         conexao.close()
 
@@ -1052,6 +1139,8 @@ def obra_detalhe(obra_id):
             "SELECT * FROM notas_fiscais WHERE obra = ? ORDER BY numero DESC", (obra["nome"],)).fetchall()]
         ordens = [normalizar_ordem(l) for l in conexao.execute(
             "SELECT * FROM ordens_compra WHERE obra = ? ORDER BY numero DESC", (obra["nome"],)).fetchall()]
+        for ordem in ordens:
+            ordem["itens"] = itens_da_ordem(conexao, ordem)
     finally:
         conexao.close()
     return render_template("obra_detalhe.html", obra=obra, retiradas=retiradas,
@@ -1273,6 +1362,7 @@ def ordem_receber(numero):
             # Regra: depois de aprovada, pra dar baixa tem que ter o
             # comprovante anexado. Sem comprovante, nao recebe.
             return redirect(url_for("ordem_compra", aviso="sem_comprovante"))
+        itens = itens_da_ordem(conexao, ordem)
         obra_nome = (ordem.get("obra") or "").strip()
         if obra_nome:
             # Vai direto para a obra: soma o valor total no gasto dela
@@ -1289,7 +1379,7 @@ def ordem_receber(numero):
             conexao.commit()
             registrar_historico(
                 "Receber ordem de compra",
-                f'Ordem nº {numero} recebida — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} foi direto para a obra {obra_nome} (R$ {ordem["valor"]:.2f} somados no gasto da obra, sem entrar no estoque).')
+                f'Ordem nº {numero} recebida — {resumo_itens(itens)} de {ordem["fornecedor"]} foi direto para a obra {obra_nome} (R$ {ordem["valor"]:.2f} somados no gasto da obra, sem entrar no estoque).')
             return redirect(url_for("ordem_compra", aviso="recebida_obra"))
         tipo_ordem = ordem.get("tipo") or "material"
         if tipo_ordem != "material":
@@ -1300,37 +1390,43 @@ def ordem_receber(numero):
             conexao.commit()
             registrar_historico(
                 "Receber ordem de compra",
-                f'Ordem nº {numero} recebida — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} (R$ {ordem["valor"]:.2f}, tipo {tipo_ordem}). Nao entrou no estoque porque nao e material.')
+                f'Ordem nº {numero} recebida — {resumo_itens(itens)} de {ordem["fornecedor"]} (R$ {ordem["valor"]:.2f}, tipo {tipo_ordem}). Nao entrou no estoque porque nao e material.')
             return redirect(url_for("ordem_compra", aviso="recebida_sem_estoque"))
-        quantidade, unidade = extrair_quantidade(ordem["quantidade"])
-        if quantidade is None or quantidade <= 0:
-            return redirect(url_for("ordem_compra", aviso="quantidade_invalida"))
-        preco_unitario = ordem["valor"] / quantidade
-        material = conexao.execute(
-            "SELECT * FROM materiais WHERE material = ?", (ordem["material"],)).fetchone()
-        if material:
-            material = dict(material)
-            nova_quantidade = material["quantidade"] + quantidade
-            # Custo medio ponderado: o que ja tinha no estoque + o que chegou
-            novo_custo = ((material["quantidade"] * material["custo_medio"]) + ordem["valor"]) / nova_quantidade
-            conexao.execute(
-                "UPDATE materiais SET quantidade = ?, custo_medio = ? WHERE material = ?",
-                (nova_quantidade, round(novo_custo, 2), ordem["material"]),
-            )
-        else:
-            conexao.execute(
-                "INSERT INTO materiais (material, quantidade, unidade, custo_medio, minimo) VALUES (?, ?, ?, ?, 0)",
-                (ordem["material"], quantidade, unidade or "un", round(preco_unitario, 2)),
-            )
+        # Valida TODOS os itens antes de mexer no estoque: se algum
+        # estiver com quantidade ilegivel, nada entra.
+        itens_validados = []
+        for item in itens:
+            quantidade, unidade = extrair_quantidade(item["quantidade"])
+            if quantidade is None or quantidade <= 0:
+                return redirect(url_for("ordem_compra", aviso="quantidade_invalida"))
+            itens_validados.append((item, quantidade, unidade))
+        for item, quantidade, unidade in itens_validados:
+            preco_unitario = item["valor"] / quantidade
+            material = conexao.execute(
+                "SELECT * FROM materiais WHERE material = ?", (item["material"],)).fetchone()
+            if material:
+                material = dict(material)
+                nova_quantidade = material["quantidade"] + quantidade
+                # Custo medio ponderado: o que ja tinha + o que chegou
+                novo_custo = ((material["quantidade"] * material["custo_medio"]) + item["valor"]) / nova_quantidade
+                conexao.execute(
+                    "UPDATE materiais SET quantidade = ?, custo_medio = ? WHERE material = ?",
+                    (nova_quantidade, round(novo_custo, 2), item["material"]),
+                )
+            else:
+                conexao.execute(
+                    "INSERT INTO materiais (material, quantidade, unidade, custo_medio, minimo) VALUES (?, ?, ?, ?, 0)",
+                    (item["material"], quantidade, unidade or "un", round(preco_unitario, 2)),
+                )
         conexao.execute(
             "UPDATE ordens_compra SET status = 'Recebida' WHERE numero = ?", (numero,))
         conexao.commit()
         registrar_historico(
             "Receber ordem de compra",
-            f'Ordem nº {numero} recebida — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} entrou no estoque (R$ {ordem["valor"]:.2f}).')
+            f'Ordem nº {numero} recebida — {resumo_itens(itens)} de {ordem["fornecedor"]} entrou no estoque (total R$ {ordem["valor"]:.2f}).')
+        return redirect(url_for("ordem_compra", aviso="recebida"))
     finally:
         conexao.close()
-    return redirect(url_for("ordem_compra", aviso="recebida"))
 
 
 @app.route("/ordem-compra/<int:numero>/comprovante", methods=["GET", "POST"])
@@ -1414,30 +1510,28 @@ def ordem_compra():
     erro = None
     if request.method == "POST":
         # Passo 1: mostra a tela de confirmacao; nada e criado ainda.
-        # So UM campo de item por vez: se o tipo e "material", o item
-        # e o campo "Material"; se e "outros", o item e a descricao do
-        # que vai ser comprado (o campo "Material" nao aparece).
+        # Uma ordem pode ter VARIOS itens do mesmo fornecedor (telha,
+        # prego, fio...): cada linha tem material, quantidade e o valor
+        # total daquela linha. O valor da ordem e a soma dos itens.
         tipo_form = request.form.get("tipo") or "material"
-        if tipo_form == "outros":
-            item_form = (request.form.get("descricao") or "").strip()
-        else:
-            item_form = (request.form.get("material") or "").strip()
+        itens, erro_itens = ler_itens_formulario(request.form, tipo_form)
         dados = {
             "fornecedor": (request.form.get("fornecedor") or "").strip(),
-            "material": item_form,
-            "quantidade": (request.form.get("quantidade") or "").strip(),
             "obra": (request.form.get("obra") or "").strip(),
             "tipo": tipo_form,
             "especificacao": (request.form.get("especificacao") or "").strip(),
+            "itens": itens or [],
+            "modo_valor": request.form.get("modo_valor") or "total",
         }
-        try:
-            dados["valor"] = float(request.form.get("valor") or 0)
-        except ValueError:
-            dados["valor"] = 0
-        if not dados["fornecedor"] or not dados["material"] or not dados["quantidade"]:
-            erro = "Preencha fornecedor, o item e a quantidade."
-        elif dados["valor"] <= 0:
-            erro = "O valor da ordem tem que ser maior que zero."
+        dados["valor"] = round(sum(i["valor"] for i in dados["itens"]), 2)
+        dados["material"] = ", ".join(i["material"] for i in dados["itens"])
+        dados["quantidade"] = (dados["itens"][0]["quantidade"]
+                               if len(dados["itens"]) == 1
+                               else f'{len(dados["itens"])} itens')
+        if not dados["fornecedor"]:
+            erro = "Preencha o fornecedor."
+        elif erro_itens:
+            erro = erro_itens
         elif dados["tipo"] not in TIPOS_COMPRA:
             erro = "Tipo de compra invalido."
         elif dados["tipo"] == "outros" and dados["especificacao"] not in ESPECIFICACOES_OUTROS:
@@ -1456,28 +1550,23 @@ def ordem_compra():
 @app.route("/ordem-compra/confirmar", methods=["POST"])
 @login_obrigatorio
 def ordem_compra_confirmar():
-    """Passo 2: cria a ordem de compra depois da confirmacao."""
+    """Passo 2: cria a ordem de compra (com todos os itens) depois da
+    confirmacao. O cabecalho guarda o resumo (materiais juntos, valor
+    total); cada item fica na tabela ordem_compra_itens."""
     fornecedor = (request.form.get("fornecedor") or "").strip()
     tipo_oc = request.form.get("tipo") or "material"
-    # O item vem de um unico campo: "Material" quando o tipo e
-    # material, a descricao do que vai ser comprado quando e outros.
-    if tipo_oc == "outros":
-        material_oc = (request.form.get("descricao") or request.form.get("material") or "").strip()
-    else:
-        material_oc = (request.form.get("material") or "").strip()
-    quantidade_oc = (request.form.get("quantidade") or "").strip()
+    itens, erro_itens = ler_itens_formulario(request.form, tipo_oc)
     obra_nome = (request.form.get("obra") or "").strip()
     especificacao_oc = (request.form.get("especificacao") or "").strip()
-    try:
-        valor_oc = float(request.form.get("valor") or 0)
-    except ValueError:
-        valor_oc = 0
     if tipo_oc == "material":
         especificacao_oc = ""
-    if (not fornecedor or not material_oc or not quantidade_oc or valor_oc <= 0
-            or tipo_oc not in TIPOS_COMPRA
+    if (not fornecedor or erro_itens or tipo_oc not in TIPOS_COMPRA
             or (tipo_oc == "outros" and especificacao_oc not in ESPECIFICACOES_OUTROS)):
         return redirect(url_for("ordem_compra"))
+    valor_oc = round(sum(i["valor"] for i in itens), 2)
+    material_oc = ", ".join(i["material"] for i in itens)
+    quantidade_oc = (itens[0]["quantidade"] if len(itens) == 1
+                     else f"{len(itens)} itens")
     conexao = conectar()
     try:
         cursor = conexao.execute(
@@ -1486,11 +1575,15 @@ def ordem_compra_confirmar():
              date.today().isoformat(), obra_nome, tipo_oc, especificacao_oc),
         )
         numero_oc = cursor.lastrowid
+        conexao.executemany(
+            "INSERT INTO ordem_compra_itens (ordem_numero, material, quantidade, valor) VALUES (?, ?, ?, ?)",
+            [(numero_oc, i["material"], i["quantidade"], i["valor"]) for i in itens],
+        )
         conexao.commit()
         tipo_txt = "Material" if tipo_oc == "material" else "Outros"
         registrar_historico(
             "Criar ordem de compra",
-            f'Ordem nº {numero_oc} criada e confirmada — {material_oc} ({quantidade_oc}) de {fornecedor} (R$ {valor_oc:.2f}, tipo {tipo_txt}).')
+            f'Ordem nº {numero_oc} criada e confirmada — {resumo_itens(itens)} de {fornecedor} (total R$ {valor_oc:.2f}, tipo {tipo_txt}).')
     finally:
         conexao.close()
     return redirect(url_for("ordem_compra"))
@@ -1512,22 +1605,27 @@ def ordem_compra_excel():
     total_aprovada = 0.0
     total_recebida = 0.0
     for o in ordens:
-        quantidade, unidade = extrair_quantidade(o["quantidade"])
-        preco_unitario = round(o["valor"] / quantidade, 2) if quantidade else 0.0
-        ws.append([
-            o["numero"],
-            o.get("data") or "",
-            o["fornecedor"],
-            o["material"],
-            o.get("tipo") or "material",
-            o.get("especificacao") or "",
-            quantidade if quantidade is not None else "",
-            unidade or "",
-            preco_unitario,
-            o["valor"],
-            o["status"],
-            o.get("obra") or "",
-        ])
+        # Uma linha por item da ordem; os totais do rodape contam a
+        # ordem uma vez so (pelo valor total do cabecalho).
+        for item in o.get("itens") or [{"material": o["material"],
+                                         "quantidade": o["quantidade"],
+                                         "valor": o["valor"]}]:
+            quantidade, unidade = extrair_quantidade(item["quantidade"])
+            preco_unitario = round(item["valor"] / quantidade, 2) if quantidade else 0.0
+            ws.append([
+                o["numero"],
+                o.get("data") or "",
+                o["fornecedor"],
+                item["material"],
+                o.get("tipo") or "material",
+                o.get("especificacao") or "",
+                quantidade if quantidade is not None else "",
+                unidade or "",
+                preco_unitario,
+                item["valor"],
+                o["status"],
+                o.get("obra") or "",
+            ])
         total_geral += o["valor"]
         if o["status"] == "Pendente":
             total_pendente += o["valor"]
@@ -1646,10 +1744,14 @@ def exportar_excel_geral():
                   "Especificação", "Quantidade", "Valor (R$)", "Status", "Obra"],
              [10, 12, 24, 12, 28, 16, 14, 16, 12, 28])
     for o in ordens:
-        ws.append([o["numero"], o.get("data") or "", o["fornecedor"],
-                   o.get("tipo") or "material", o["material"],
-                   o.get("especificacao") or "", o["quantidade"],
-                   round(o["valor"], 2), o["status"], o.get("obra") or ""])
+        for item in o.get("itens") or [{"material": o["material"],
+                                         "quantidade": o["quantidade"],
+                                         "valor": o["valor"]}]:
+            ws.append([o["numero"], o.get("data") or "", o["fornecedor"],
+                       o.get("tipo") or "material", item["material"],
+                       o.get("especificacao") or "", item["quantidade"],
+                       round(item["valor"], 2), o["status"],
+                       o.get("obra") or ""])
     if ordens:
         ws.append([])
         linha_total(ws, "TOTAL GERAL", {8: sum(o["valor"] for o in ordens)})

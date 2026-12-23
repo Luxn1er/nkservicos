@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Confirmar Ordem de Compra - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=9">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=10">
 </head>
 <body>
   <header class="topo">
@@ -37,20 +37,24 @@
         <h2>Confira os dados antes de enviar</h2>
         <table>
           <tr><th>Fornecedor</th><td>{{ dados.fornecedor }}</td></tr>
-          {% if dados.tipo == "outros" %}<tr><th>O que vai ser comprado</th><td>{{ dados.material }}</td></tr>{% else %}<tr><th>Material</th><td>{{ dados.material }}</td></tr>{% endif %}
           <tr><th>Tipo de compra</th><td>{{ dados.tipo_exibir or dados.tipo }}</td></tr>
           {% if dados.tipo == "outros" %}<tr><th>Especificação</th><td>{{ dados.especificacao }}</td></tr>{% endif %}
-          <tr><th>Quantidade</th><td>{{ dados.quantidade }}</td></tr>
+          {% for i in dados.itens %}
+          <tr><th>{% if dados.tipo == "outros" %}Item{% else %}Material{% endif %} {{ loop.index }}</th><td>{{ i.material }} — {{ i.quantidade }}{% if i.valor_unitario %} × <span class="dinheiro">R$ {{ i.valor_unitario|brl }}</span>{% endif %} = <span class="dinheiro">R$ {{ i.valor|brl }}</span></td></tr>
+          {% endfor %}
           <tr><th>Obra</th><td>{{ dados.obra or "—" }}</td></tr>
           <tr><th><b>Valor total</b></th><td><b><span class="dinheiro">R$ {{ dados.valor|brl }}</span></b></td></tr>
         </table>
-        <p style="padding: 15px; font-size: 15px; background: #fff8e1;"><b>Atenção:</b> esta ordem de compra é do tipo <b>{{ dados.tipo_exibir or dados.tipo }}</b>, no valor total de <b><span class="dinheiro">R$ {{ dados.valor|brl }}</span></b>.{% if dados.tipo == "material" %} Ao receber, o material entra no estoque.{% else %} Este tipo não entra no estoque — é uma despesa, não material.{% endif %}</p>
+        <p style="padding: 15px; font-size: 15px; background: #fff8e1;"><b>Atenção:</b> esta ordem de compra é do tipo <b>{{ dados.tipo_exibir or dados.tipo }}</b>, no valor total de <b><span class="dinheiro">R$ {{ dados.valor|brl }}</span></b>.{% if dados.tipo == "material" %} Ao receber, os materiais entram no estoque (ou vão direto pra obra, se a ordem tiver obra ligada).{% else %} Este tipo não entra no estoque — é uma despesa, não material.{% endif %}</p>
         <div class="acoes-confirmar" style="padding: 0 15px 15px;">
           <form method="post" action="/ordem-compra/confirmar">
             <input type="hidden" name="fornecedor" value="{{ dados.fornecedor }}">
-            <input type="hidden" name="material" value="{{ dados.material }}">
-            <input type="hidden" name="quantidade" value="{{ dados.quantidade }}">
-            <input type="hidden" name="valor" value="{{ dados.valor }}">
+            <input type="hidden" name="modo_valor" value="{{ dados.modo_valor or 'total' }}">
+            {% for i in dados.itens %}
+            <input type="hidden" name="item_material" value="{{ i.material }}">
+            <input type="hidden" name="item_quantidade" value="{{ i.quantidade }}">
+            <input type="hidden" name="item_valor" value="{{ i.valor_unitario if i.valor_unitario else i.valor }}">
+            {% endfor %}
             <input type="hidden" name="obra" value="{{ dados.obra }}">
             <input type="hidden" name="tipo" value="{{ dados.tipo }}">
             <input type="hidden" name="especificacao" value="{{ dados.especificacao or '' }}">
