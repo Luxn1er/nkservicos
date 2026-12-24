@@ -498,6 +498,28 @@ def criar_banco():
                 criado_por TEXT NOT NULL DEFAULT '',
                 criado_em TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS ferramentas (
+                id INTEGER PRIMARY KEY,
+                nome TEXT NOT NULL,
+                quantidade_total INTEGER NOT NULL DEFAULT 1,
+                observacao TEXT NOT NULL DEFAULT '',
+                criado_por TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS ferramenta_obra (
+                id INTEGER PRIMARY KEY,
+                ferramenta_id INTEGER NOT NULL,
+                obra_id INTEGER NOT NULL,
+                quantidade INTEGER NOT NULL,
+                retirado_por TEXT NOT NULL DEFAULT '',
+                retirado_em TEXT NOT NULL DEFAULT '',
+                devolvido_por TEXT NOT NULL DEFAULT '',
+                devolvido_em TEXT NOT NULL DEFAULT '',
+                responsavel TEXT NOT NULL DEFAULT '',
+                assinatura TEXT NOT NULL DEFAULT '',
+                cautela_grupo TEXT NOT NULL DEFAULT '',
+                devolvido_responsavel TEXT NOT NULL DEFAULT ''
+            );
             CREATE TABLE IF NOT EXISTS sistema_meta (
                 chave TEXT PRIMARY KEY,
                 valor TEXT NOT NULL
@@ -525,6 +547,10 @@ def criar_banco():
             "ALTER TABLE orcamento_itens ADD COLUMN servico_id INTEGER",
             "ALTER TABLE orcamento_itens ADD COLUMN projeto TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE orcamentos ADD COLUMN obra_id INTEGER",
+            "ALTER TABLE ferramenta_obra ADD COLUMN responsavel TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ferramenta_obra ADD COLUMN assinatura TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ferramenta_obra ADD COLUMN cautela_grupo TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ferramenta_obra ADD COLUMN devolvido_responsavel TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 conexao.execute(_sql)
@@ -769,6 +795,66 @@ def buscar_servico_lpu(servico_id):
         return dict(linha) if linha else None
     finally:
         conexao.close()
+
+
+
+def listar_ferramentas():
+    """Ferramentas com total, em obra e disponivel calculados."""
+    conexao = conectar()
+    try:
+        linhas = [dict(l) for l in conexao.execute(
+            "SELECT * FROM ferramentas ORDER BY nome")]
+        em_obra = {l[0]: l[1] for l in conexao.execute(
+            "SELECT ferramenta_id, COALESCE(SUM(quantidade),0) "
+            "FROM ferramenta_obra WHERE devolvido_em = '' "
+            "GROUP BY ferramenta_id")}
+    finally:
+        conexao.close()
+    for f in linhas:
+        f["em_obra"] = int(em_obra.get(f["id"], 0) or 0)
+        f["disponivel"] = max(0, int(f["quantidade_total"]) - f["em_obra"])
+    return linhas
+
+
+def buscar_ferramenta(ferramenta_id):
+    for f in listar_ferramentas():
+        if f["id"] == ferramenta_id:
+            return f
+    return None
+
+
+def ferramentas_em_obra(obra_id=None):
+    """Movimentos abertos: ferramenta esta na obra ate voltar pro estoque."""
+    conexao = conectar()
+    try:
+        sql = ("SELECT fo.*, f.nome AS ferramenta_nome, o.nome AS obra_nome, "
+               "o.status AS obra_status FROM ferramenta_obra fo "
+               "JOIN ferramentas f ON f.id = fo.ferramenta_id "
+               "JOIN obras o ON o.id = fo.obra_id "
+               "WHERE fo.devolvido_em = ''")
+        params = ()
+        if obra_id is not None:
+            sql += " AND fo.obra_id = ?"
+            params = (obra_id,)
+        sql += " ORDER BY fo.retirado_em, fo.id"
+        return [dict(l) for l in conexao.execute(sql, params)]
+    finally:
+        conexao.close()
+
+
+def _ler_ferramenta_form(form):
+    nome = (form.get("nome") or "").strip()
+    observacao = (form.get("observacao") or "").strip()
+    if not nome:
+        return None, "Informe o nome da ferramenta."
+    try:
+        quantidade = int(form.get("quantidade_total") or "")
+    except ValueError:
+        return None, "A quantidade total tem que ser um numero inteiro."
+    if quantidade < 1:
+        return None, "A quantidade total tem que ser pelo menos 1."
+    return {"nome": nome, "quantidade_total": quantidade,
+            "observacao": observacao}, None
 
 
 def calcular_itens_orcamento(itens):
@@ -1352,6 +1438,7 @@ def obra_detalhe(obra_id):
         conexao.close()
     return render_template("obra_detalhe.html", obra=obra, retiradas=retiradas,
                            nfse=nfse, ordens=ordens,
+                           ferramentas_obra=ferramentas_em_obra(obra_id),
                            criada=request.args.get("criada"), aviso=request.args.get("aviso"), **contexto())
 
 @app.route("/obras/nova", methods=["GET", "POST"])
@@ -1854,6 +1941,253 @@ def lpu_excluir(servico_id):
         return redirect(url_for("lpu", aviso="excluido"))
     return render_template("lpu_excluir.html", servico=servico, **contexto())
 
+
+
+
+@app.route("/ferramentas", methods=["GET", "POST"])
+@login_obrigatorio
+def ferramentas():
+    erro = None
+    if request.method == "POST":
+        dados, erro = _ler_ferramenta_form(request.form)
+        if dados:
+            conexao = conectar()
+            try:
+                conexao.execute(
+                    "INSERT INTO ferramentas (nome, quantidade_total, observacao, criado_por, criado_em) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (dados["nome"], dados["quantidade_total"], dados["observacao"],
+                     session.get("nome") or "", date.today().isoformat()))
+                conexao.commit()
+            finally:
+                conexao.close()
+            registrar_historico("Cadastrar ferramenta",
+                                f'Ferramenta "{dados["nome"]}" cadastrada '
+                                f'({dados["quantidade_total"]} no total).')
+            return redirect(url_for("ferramentas", aviso="cadastrada"))
+    busca = (request.args.get("q") or "").strip().lower()
+    lista = listar_ferramentas()
+    em_obra = ferramentas_em_obra()
+    if busca:
+        lista = [f for f in lista if busca in f["nome"].lower()]
+        em_obra = [m for m in em_obra if busca in m["ferramenta_nome"].lower()
+                   or busca in m["obra_nome"].lower()]
+    obras_mandar = [o for o in listar_obras() if o["status"] != "Concluída"]
+    return render_template("ferramentas.html", ferramentas=lista,
+                           em_obra=em_obra, obras_mandar=obras_mandar,
+                           busca=request.args.get("q") or "", erro=erro,
+                           aviso=request.args.get("aviso"), **contexto())
+
+
+@app.route("/ferramentas/<int:ferramenta_id>/editar", methods=["GET", "POST"])
+@login_obrigatorio
+def ferramenta_editar(ferramenta_id):
+    ferramenta = buscar_ferramenta(ferramenta_id)
+    if not ferramenta:
+        return redirect(url_for("ferramentas", aviso="nao_encontrada"))
+    erro = None
+    if request.method == "POST":
+        dados, erro = _ler_ferramenta_form(request.form)
+        if dados and dados["quantidade_total"] < ferramenta["em_obra"]:
+            erro = (f'Tem {ferramenta["em_obra"]} em obra: o total nao pode '
+                    "ser menor que isso. Devolva pro estoque antes.")
+            dados = None
+        if dados:
+            conexao = conectar()
+            try:
+                conexao.execute(
+                    "UPDATE ferramentas SET nome = ?, quantidade_total = ?, "
+                    "observacao = ? WHERE id = ?",
+                    (dados["nome"], dados["quantidade_total"],
+                     dados["observacao"], ferramenta_id))
+                conexao.commit()
+            finally:
+                conexao.close()
+            registrar_historico("Editar ferramenta",
+                                f'Ferramenta "{ferramenta["nome"]}" editada para '
+                                f'"{dados["nome"]}" ({dados["quantidade_total"]} no total).')
+            return redirect(url_for("ferramentas", aviso="editada"))
+    return render_template("ferramenta_editar.html", ferramenta=ferramenta,
+                           erro=erro, **contexto())
+
+
+@app.route("/ferramentas/<int:ferramenta_id>/excluir", methods=["GET", "POST"])
+@login_obrigatorio
+def ferramenta_excluir(ferramenta_id):
+    ferramenta = buscar_ferramenta(ferramenta_id)
+    if not ferramenta:
+        return redirect(url_for("ferramentas", aviso="nao_encontrada"))
+    bloqueada = ferramenta["em_obra"] > 0
+    if request.method == "POST":
+        if bloqueada:
+            return render_template("ferramenta_excluir.html",
+                                   ferramenta=ferramenta, bloqueada=True,
+                                   erro="Tem ferramenta em obra. Volte pro estoque antes de excluir.",
+                                   **contexto())
+        conexao = conectar()
+        try:
+            conexao.execute("DELETE FROM ferramenta_obra WHERE ferramenta_id = ?",
+                            (ferramenta_id,))
+            conexao.execute("DELETE FROM ferramentas WHERE id = ?", (ferramenta_id,))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico("Excluir ferramenta",
+                            f'Ferramenta "{ferramenta["nome"]}" excluida.')
+        return redirect(url_for("ferramentas", aviso="excluida"))
+    return render_template("ferramenta_excluir.html", ferramenta=ferramenta,
+                           bloqueada=bloqueada, erro=None, **contexto())
+
+
+def _ler_mandar_ferramentas(form):
+    """Valida obra + itens + cautela (responsavel e assinatura).
+    Devolve (obra, itens, erro, responsavel, assinatura)."""
+    try:
+        obra_id = int(form.get("obra_id") or "")
+    except ValueError:
+        return None, None, "Escolha a obra.", "", ""
+    obra = obra_por_id(obra_id)
+    if not obra:
+        return None, None, "Obra nao encontrada.", "", ""
+    if obra["status"] == "Concluída":
+        return None, None, "Obra concluida nao recebe ferramenta.", "", ""
+    ids = form.getlist("ferramenta_id")
+    qtds = form.getlist("quantidade")
+    itens = {}
+    for fid_txt, qtd_txt in zip(ids, qtds):
+        if not (fid_txt or "").strip():
+            continue
+        try:
+            fid, qtd = int(fid_txt), int(qtd_txt or "")
+        except ValueError:
+            return None, None, "Quantidade tem que ser numero inteiro.", "", ""
+        if qtd < 1:
+            return None, None, "Quantidade tem que ser pelo menos 1.", "", ""
+        itens[fid] = itens.get(fid, 0) + qtd
+    if not itens:
+        return None, None, "Escolha pelo menos uma ferramenta.", "", ""
+    lista = []
+    for fid, qtd in itens.items():
+        ferramenta = buscar_ferramenta(fid)
+        if not ferramenta:
+            return None, None, "Ferramenta nao encontrada.", "", ""
+        if qtd > ferramenta["disponivel"]:
+            return None, None, (f'So tem {ferramenta["disponivel"]} '
+                                f'"{ferramenta["nome"]}" disponivel no estoque.'), "", ""
+        lista.append({"ferramenta": ferramenta, "quantidade": qtd})
+    responsavel = (form.get("responsavel") or "").strip()
+    assinatura = (form.get("assinatura") or "").strip()
+    if not responsavel:
+        return None, None, "Informe o nome de quem esta pegando a ferramenta (cautela).", "", ""
+    if not assinatura.startswith("data:image/") or len(assinatura) < 200:
+        return None, None, "Falta a assinatura de quem esta pegando. Assine no quadro antes de mandar.", "", ""
+    if len(assinatura) > 600000:
+        return None, None, "Assinatura muito grande. Limpe e assine de novo.", "", ""
+    return obra, lista, None, responsavel, assinatura
+
+
+@app.route("/ferramentas/mandar", methods=["POST"])
+@login_obrigatorio
+def ferramenta_mandar():
+    obra, itens, erro, responsavel, assinatura = _ler_mandar_ferramentas(request.form)
+    if erro:
+        return redirect(url_for("ferramentas", aviso="erro_mandar", erro=erro))
+    return render_template("ferramenta_mandar_confirmar.html", obra=obra,
+                           itens=itens, responsavel=responsavel,
+                           assinatura=assinatura, **contexto())
+
+
+@app.route("/ferramentas/mandar/confirmar", methods=["POST"])
+@login_obrigatorio
+def ferramenta_mandar_confirmar():
+    obra, itens, erro, responsavel, assinatura = _ler_mandar_ferramentas(request.form)
+    if erro:
+        return redirect(url_for("ferramentas", aviso="erro_mandar", erro=erro))
+    grupo = datetime.now().strftime("%Y%m%d%H%M%S") + "-" + str(obra["id"])
+    conexao = conectar()
+    try:
+        for item in itens:
+            conexao.execute(
+                "INSERT INTO ferramenta_obra (ferramenta_id, obra_id, quantidade, retirado_por, retirado_em, responsavel, assinatura, cautela_grupo) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (item["ferramenta"]["id"], obra["id"], item["quantidade"],
+                 session.get("nome") or "", date.today().isoformat(),
+                 responsavel, assinatura, grupo))
+        conexao.commit()
+    finally:
+        conexao.close()
+    registrar_historico(
+        "Ferramenta para obra (cautela)",
+        "; ".join(f'{i["quantidade"]}x {i["ferramenta"]["nome"]}' for i in itens)
+        + f' para a obra "{obra["nome"]}", responsavel {responsavel} (assinou a cautela).')
+    return redirect(url_for("ferramenta_cautela", grupo=grupo))
+
+
+
+@app.route("/ferramentas/cautela/<grupo>")
+@login_obrigatorio
+def ferramenta_cautela(grupo):
+    conexao = conectar()
+    try:
+        movimentos = [dict(l) for l in conexao.execute(
+            "SELECT fo.*, f.nome AS ferramenta_nome, o.nome AS obra_nome "
+            "FROM ferramenta_obra fo "
+            "JOIN ferramentas f ON f.id = fo.ferramenta_id "
+            "JOIN obras o ON o.id = fo.obra_id "
+            "WHERE fo.cautela_grupo = ? ORDER BY fo.id", (grupo,))]
+    finally:
+        conexao.close()
+    if not movimentos:
+        return redirect(url_for("ferramentas", aviso="nao_encontrada"))
+    primeiro = movimentos[0]
+    return render_template("ferramenta_cautela.html", movimentos=movimentos,
+                           obra_nome=primeiro["obra_nome"],
+                           responsavel=primeiro.get("responsavel") or "",
+                           assinatura=primeiro.get("assinatura") or "",
+                           data=primeiro.get("retirado_em") or "",
+                           registrado_por=primeiro.get("retirado_por") or "",
+                           grupo=grupo, **contexto())
+
+
+@app.route("/ferramentas/movimento/<int:movimento_id>/devolver", methods=["GET", "POST"])
+@login_obrigatorio
+def ferramenta_devolver(movimento_id):
+    movimento = next((m for m in ferramentas_em_obra()
+                      if m["id"] == movimento_id), None)
+    if not movimento:
+        return redirect(url_for("ferramentas", aviso="nao_encontrada"))
+    erro = None
+    if request.method == "POST":
+        try:
+            qtd = int(request.form.get("quantidade") or "")
+        except ValueError:
+            qtd = 0
+        if qtd < 1 or qtd > movimento["quantidade"]:
+            erro = f'Devolva entre 1 e {movimento["quantidade"]}.'
+        else:
+            devolvido_responsavel = (request.form.get("devolvido_responsavel") or "").strip()
+            conexao = conectar()
+            try:
+                if qtd == movimento["quantidade"]:
+                    conexao.execute(
+                        "UPDATE ferramenta_obra SET devolvido_por = ?, devolvido_em = ?, devolvido_responsavel = ? WHERE id = ?",
+                        (session.get("nome") or "", date.today().isoformat(),
+                         devolvido_responsavel, movimento_id))
+                else:
+                    conexao.execute(
+                        "UPDATE ferramenta_obra SET quantidade = quantidade - ? WHERE id = ?",
+                        (qtd, movimento_id))
+                conexao.commit()
+            finally:
+                conexao.close()
+            registrar_historico(
+                "Ferramenta voltou pro estoque",
+                f'{qtd}x {movimento["ferramenta_nome"]} voltou da obra '
+                f'"{movimento["obra_nome"]}" pro estoque'
+                + (f', devolvido por {devolvido_responsavel}.' if devolvido_responsavel else '.'))
+            return redirect(url_for("ferramentas", aviso="devolvida"))
+    return render_template("ferramenta_devolver.html", movimento=movimento,
+                           erro=erro, **contexto())
 
 
 STATUS_OBRA = ("Em andamento", "Pausada", "Concluída")
@@ -2503,6 +2837,21 @@ def exportar_excel_geral():
             12: sum(o["resumo"]["total"] for o in orcamentos),
         })
     formatar_dinheiro(ws, (11, 12))
+
+
+    # --- Ferramentas -------------------------------------------------------
+    ferramentas_lista = listar_ferramentas()
+    ferramentas_obra_lista = ferramentas_em_obra()
+    ws = wb.create_sheet("Ferramentas")
+    preparar(ws, ["Ferramenta", "Total", "Disponível no estoque", "Em obra",
+                  "Obra", "Quantidade na obra", "Desde", "Quem levou"],
+             [30, 10, 22, 10, 30, 18, 12, 18])
+    for f in ferramentas_lista:
+        ws.append([f["nome"], f["quantidade_total"], f["disponivel"],
+                   f["em_obra"], "", "", "", ""])
+    for m in ferramentas_obra_lista:
+        ws.append([m["ferramenta_nome"], "", "", "", m["obra_nome"],
+                   m["quantidade"], m["retirado_em"], m["retirado_por"]])
 
     # --- Faturamento / NFS-e ----------------------------------------------
     notas = listar_notas_fiscais()
