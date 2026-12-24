@@ -39,12 +39,20 @@
           <img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços" style="height:56px;">
           <div><h1 style="margin:0;">Cautela de Ferramentas</h1><p style="margin:2px 0;color:#555;">NK Serviços — Engenharia e Telecomunicações</p></div>
         </div>
-        <p style="font-size:15px;">Data: <b>{{ data }}</b> &nbsp;|&nbsp; Obra: <b>{{ obra_nome }}</b> &nbsp;|&nbsp; Registrado por: {{ registrado_por }}</p>
+        <p style="font-size:15px;">Saída: <b>{{ data }}</b> &nbsp;|&nbsp; Obra: <b>{{ obra_nome }}</b> &nbsp;|&nbsp; Registrado por: {{ registrado_por }} &nbsp;|&nbsp; Status: <b>{{ status_cautela }}</b></p>
         <table style="margin:14px 0;">
-          <tr><th>Ferramenta</th><th>Quantidade</th></tr>
-          {% for m in movimentos %}<tr><td>{{ m.ferramenta_nome }}</td><td>{{ m.quantidade }}</td></tr>{% endfor %}
+          <tr><th>Ferramenta</th><th>Saiu</th><th>Devolvida</th><th>Em aberto</th></tr>
+          {% for m in movimentos %}<tr><td>{{ m.ferramenta_nome }}</td><td>{{ m.quantidade }}</td><td>{{ m.quantidade_devolvida or 0 }}</td><td>{{ m.quantidade_aberta }}</td></tr>{% endfor %}
         </table>
         <p style="font-size:15px;line-height:1.5;">Eu, <b>{{ responsavel }}</b>, recebi as ferramentas acima para uso na obra <b>{{ obra_nome }}</b>. Vou cuidar delas e devolver ao estoque ao fim do uso. Se perder ou danificar, respondo pela ferramenta.</p>
+        {% if status_cautela != "Aberta" %}
+        <div style="border-top:1px solid #ddd;margin-top:18px;padding-top:14px;">
+          <h2 style="margin:0 0 8px;">Devolução / baixa — {{ status_cautela }}</h2>
+          {% for m in movimentos %}{% if m.quantidade_devolvida %}
+          <p style="font-size:15px;margin:4px 0;">{{ m.quantidade_devolvida }}x {{ m.ferramenta_nome }} devolvida{% if m.devolvido_data_hora %} em <b>{{ m.devolvido_data_hora }}</b>{% endif %}{% if m.devolvido_responsavel %} por <b>{{ m.devolvido_responsavel }}</b>{% endif %}{% if m.quantidade_aberta %} — ainda faltam {{ m.quantidade_aberta }} em aberto{% else %} — baixa total{% endif %}.</p>
+          {% endif %}{% endfor %}
+        </div>
+        {% endif %}
         <div style="margin-top:26px;max-width:380px;">
           {% if assinatura %}<img src="{{ assinatura }}" alt="Assinatura de {{ responsavel }}" style="max-width:340px;width:100%;display:block;">{% endif %}
           <div style="border-top:1px solid #333;padding-top:6px;font-size:14px;">{{ responsavel }}<br><small style="color:#666;">Assinatura de quem pegou</small></div>

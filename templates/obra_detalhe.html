@@ -86,7 +86,7 @@
         <table>
           <tr><th>Ferramenta</th><th>Qtd</th><th>Desde</th><th>Quem levou</th><th></th></tr>
           {% for m in ferramentas_obra %}
-          <tr><td>{{ m.ferramenta_nome }} <span class="selo-comprar">Em obra</span></td><td>{{ m.quantidade }}</td><td>{{ m.retirado_em }}</td><td>{{ m.retirado_por }}</td><td><a href="/ferramentas/movimento/{{ m.id }}/devolver" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Voltar pro estoque</a></td></tr>
+          <tr><td>{{ m.ferramenta_nome }} <span class="selo-comprar">Em obra</span></td><td>{{ m.quantidade_aberta }}</td><td>{{ m.retirado_em }}</td><td>{{ m.responsavel or m.retirado_por }}</td><td><a href="/ferramentas/movimento/{{ m.id }}/devolver" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Voltar pro estoque</a></td></tr>
           {% else %}
           <tr><td colspan="5">Nenhuma ferramenta nesta obra. <a href="/ferramentas">Mandar ferramenta</a></td></tr>
           {% endfor %}

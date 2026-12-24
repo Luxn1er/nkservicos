@@ -518,7 +518,9 @@ def criar_banco():
                 responsavel TEXT NOT NULL DEFAULT '',
                 assinatura TEXT NOT NULL DEFAULT '',
                 cautela_grupo TEXT NOT NULL DEFAULT '',
-                devolvido_responsavel TEXT NOT NULL DEFAULT ''
+                devolvido_responsavel TEXT NOT NULL DEFAULT '',
+                quantidade_devolvida INTEGER NOT NULL DEFAULT 0,
+                devolvido_data_hora TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS sistema_meta (
                 chave TEXT PRIMARY KEY,
@@ -551,6 +553,8 @@ def criar_banco():
             "ALTER TABLE ferramenta_obra ADD COLUMN assinatura TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE ferramenta_obra ADD COLUMN cautela_grupo TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE ferramenta_obra ADD COLUMN devolvido_responsavel TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ferramenta_obra ADD COLUMN quantidade_devolvida INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ferramenta_obra ADD COLUMN devolvido_data_hora TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 conexao.execute(_sql)
@@ -805,7 +809,7 @@ def listar_ferramentas():
         linhas = [dict(l) for l in conexao.execute(
             "SELECT * FROM ferramentas ORDER BY nome")]
         em_obra = {l[0]: l[1] for l in conexao.execute(
-            "SELECT ferramenta_id, COALESCE(SUM(quantidade),0) "
+            "SELECT ferramenta_id, COALESCE(SUM(quantidade - quantidade_devolvida),0) "
             "FROM ferramenta_obra WHERE devolvido_em = '' "
             "GROUP BY ferramenta_id")}
     finally:
@@ -837,10 +841,32 @@ def ferramentas_em_obra(obra_id=None):
             sql += " AND fo.obra_id = ?"
             params = (obra_id,)
         sql += " ORDER BY fo.retirado_em, fo.id"
-        return [dict(l) for l in conexao.execute(sql, params)]
+        movimentos = [dict(l) for l in conexao.execute(sql, params)]
+        for m in movimentos:
+            m["quantidade_aberta"] = int(m["quantidade"]) - int(m.get("quantidade_devolvida") or 0)
+        return [m for m in movimentos if m["quantidade_aberta"] > 0]
     finally:
         conexao.close()
 
+
+
+def cautelas_baixadas(limite=20):
+    """Cautelas ja devolvidas (baixa total), mais recentes primeiro."""
+    conexao = conectar()
+    try:
+        linhas = [dict(l) for l in conexao.execute(
+            "SELECT fo.cautela_grupo, fo.responsavel, fo.devolvido_responsavel, "
+            "fo.devolvido_data_hora, fo.devolvido_em, o.nome AS obra_nome, "
+            "GROUP_CONCAT(f.nome || ' x' || fo.quantidade, ', ') AS itens "
+            "FROM ferramenta_obra fo "
+            "JOIN ferramentas f ON f.id = fo.ferramenta_id "
+            "JOIN obras o ON o.id = fo.obra_id "
+            "WHERE fo.devolvido_em != '' AND fo.cautela_grupo != '' "
+            "GROUP BY fo.cautela_grupo ORDER BY fo.devolvido_data_hora DESC, fo.id DESC "
+            "LIMIT ?", (limite,))]
+        return linhas
+    finally:
+        conexao.close()
 
 def _ler_ferramenta_form(form):
     nome = (form.get("nome") or "").strip()
@@ -1974,7 +2000,8 @@ def ferramentas():
                    or busca in m["obra_nome"].lower()]
     obras_mandar = [o for o in listar_obras() if o["status"] != "Concluída"]
     return render_template("ferramentas.html", ferramentas=lista,
-                           em_obra=em_obra, obras_mandar=obras_mandar,
+                           em_obra=em_obra, baixadas=cautelas_baixadas(),
+                           obras_mandar=obras_mandar,
                            busca=request.args.get("q") or "", erro=erro,
                            aviso=request.args.get("aviso"), **contexto())
 
@@ -2111,7 +2138,8 @@ def ferramenta_mandar_confirmar():
                 "INSERT INTO ferramenta_obra (ferramenta_id, obra_id, quantidade, retirado_por, retirado_em, responsavel, assinatura, cautela_grupo) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (item["ferramenta"]["id"], obra["id"], item["quantidade"],
-                 session.get("nome") or "", date.today().isoformat(),
+                 session.get("nome") or "",
+                 datetime.now().strftime("%Y-%m-%d %H:%M"),
                  responsavel, assinatura, grupo))
         conexao.commit()
     finally:
@@ -2140,7 +2168,18 @@ def ferramenta_cautela(grupo):
     if not movimentos:
         return redirect(url_for("ferramentas", aviso="nao_encontrada"))
     primeiro = movimentos[0]
+    for m in movimentos:
+        m["quantidade_aberta"] = int(m["quantidade"]) - int(m.get("quantidade_devolvida") or 0)
+    total = sum(int(m["quantidade"]) for m in movimentos)
+    devolvida = sum(int(m.get("quantidade_devolvida") or 0) for m in movimentos)
+    if devolvida <= 0:
+        status_cautela = "Aberta"
+    elif devolvida < total:
+        status_cautela = "Devolvida parcial"
+    else:
+        status_cautela = "Baixada"
     return render_template("ferramenta_cautela.html", movimentos=movimentos,
+                           status_cautela=status_cautela,
                            obra_nome=primeiro["obra_nome"],
                            responsavel=primeiro.get("responsavel") or "",
                            assinatura=primeiro.get("assinatura") or "",
@@ -2162,29 +2201,35 @@ def ferramenta_devolver(movimento_id):
             qtd = int(request.form.get("quantidade") or "")
         except ValueError:
             qtd = 0
-        if qtd < 1 or qtd > movimento["quantidade"]:
-            erro = f'Devolva entre 1 e {movimento["quantidade"]}.'
+        if qtd < 1 or qtd > movimento["quantidade_aberta"]:
+            erro = f'Devolva entre 1 e {movimento["quantidade_aberta"]}.'
         else:
             devolvido_responsavel = (request.form.get("devolvido_responsavel") or "").strip()
+            agora = datetime.now().strftime("%Y-%m-%d %H:%M")
+            baixa_total = (qtd == movimento["quantidade_aberta"])
             conexao = conectar()
             try:
-                if qtd == movimento["quantidade"]:
+                if baixa_total:
                     conexao.execute(
-                        "UPDATE ferramenta_obra SET devolvido_por = ?, devolvido_em = ?, devolvido_responsavel = ? WHERE id = ?",
-                        (session.get("nome") or "", date.today().isoformat(),
+                        "UPDATE ferramenta_obra SET quantidade_devolvida = quantidade, "
+                        "devolvido_por = ?, devolvido_em = ?, devolvido_data_hora = ?, "
+                        "devolvido_responsavel = ? WHERE id = ?",
+                        (session.get("nome") or "", date.today().isoformat(), agora,
                          devolvido_responsavel, movimento_id))
                 else:
                     conexao.execute(
-                        "UPDATE ferramenta_obra SET quantidade = quantidade - ? WHERE id = ?",
-                        (qtd, movimento_id))
+                        "UPDATE ferramenta_obra SET quantidade_devolvida = quantidade_devolvida + ?, "
+                        "devolvido_data_hora = ?, devolvido_responsavel = ? WHERE id = ?",
+                        (qtd, agora, devolvido_responsavel, movimento_id))
                 conexao.commit()
             finally:
                 conexao.close()
             registrar_historico(
-                "Ferramenta voltou pro estoque",
+                "Baixa na cautela de ferramenta",
                 f'{qtd}x {movimento["ferramenta_nome"]} voltou da obra '
                 f'"{movimento["obra_nome"]}" pro estoque'
-                + (f', devolvido por {devolvido_responsavel}.' if devolvido_responsavel else '.'))
+                + (" (cautela baixada)." if baixa_total else " (baixa parcial, resto em aberto).")
+                + (f' Devolvido por {devolvido_responsavel}.' if devolvido_responsavel else ''))
             return redirect(url_for("ferramentas", aviso="devolvida"))
     return render_template("ferramenta_devolver.html", movimento=movimento,
                            erro=erro, **contexto())
@@ -2851,7 +2896,7 @@ def exportar_excel_geral():
                    f["em_obra"], "", "", "", ""])
     for m in ferramentas_obra_lista:
         ws.append([m["ferramenta_nome"], "", "", "", m["obra_nome"],
-                   m["quantidade"], m["retirado_em"], m["retirado_por"]])
+                   m["quantidade_aberta"], m["retirado_em"], m["retirado_por"]])
 
     # --- Faturamento / NFS-e ----------------------------------------------
     notas = listar_notas_fiscais()

@@ -37,9 +37,9 @@
       <h1>Voltar pro estoque</h1>
       <div class="painel" style="margin-bottom:20px;">
         {% if erro %}<div style="color:#a00;padding:10px 15px;"><b>{{ erro }}</b></div>{% endif %}
-        <p style="padding:15px;font-size:15px;"><b>{{ movimento.quantidade }}x {{ movimento.ferramenta_nome }}</b> está na obra <b>{{ movimento.obra_nome }}</b> desde {{ movimento.retirado_em }} ({{ movimento.retirado_por }}).<br>Quantas voltam pro estoque?</p>
+        <p style="padding:15px;font-size:15px;"><b>{{ movimento.quantidade_aberta }}x {{ movimento.ferramenta_nome }}</b> está na obra <b>{{ movimento.obra_nome }}</b> desde {{ movimento.retirado_em }} ({{ movimento.retirado_por }}).<br>Quantas voltam pro estoque? A baixa fica registrada na mesma cautela.</p>
         <form method="post" action="/ferramentas/movimento/{{ movimento.id }}/devolver" class="filtro" style="flex-wrap:wrap;">
-          <input type="number" name="quantidade" min="1" max="{{ movimento.quantidade }}" value="{{ movimento.quantidade }}" required style="max-width:110px;" aria-label="Quantidade que volta">
+          <input type="number" name="quantidade" min="1" max="{{ movimento.quantidade_aberta }}" value="{{ movimento.quantidade_aberta }}" required style="max-width:110px;" aria-label="Quantidade que volta">
           <input type="text" name="devolvido_responsavel" placeholder="Nome de quem devolveu" value="{{ movimento.responsavel or '' }}">
           <button type="submit" class="btn-confirmar">Confirmar volta</button>
           <a href="/ferramentas" class="btn-cancelar">Cancelar</a>
