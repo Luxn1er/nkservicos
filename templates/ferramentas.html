@@ -40,7 +40,8 @@
       {% elif aviso == "editada" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Ferramenta editada.</p>
       {% elif aviso == "excluida" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Ferramenta excluída.</p>
       {% elif aviso == "mandada" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Ferramenta(s) na obra. Fica lá até voltar pro estoque.</p>
-      {% elif aviso == "devolvida" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Voltou pro estoque.</p>
+      {% elif aviso == "devolvida" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Voltou pro estoque. Se assinaram a baixa no papel, sobe a foto na cautela.</p>
+      {% elif aviso == "foto_anexada" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Foto da cautela assinada subida.</p>
       {% elif aviso == "nao_encontrada" %}<p style="background:#fde8e8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Ferramenta não encontrada.</p>
       {% elif aviso == "erro_mandar" %}<p style="background:#fde8e8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">{{ request.args.get("erro") or "Confira obra, ferramenta e quantidade." }}</p>{% endif %}
       <div class="painel" style="margin-bottom:20px;">
@@ -62,13 +63,9 @@
           </div>
           <button type="button" onclick="addLinha()">+ Outra ferramenta</button>
           <div style="flex:1 1 100%;border-top:1px solid #eee;padding-top:12px;">
-            <p style="font-size:14px;margin-bottom:8px;"><b>Cautela</b> — quem está pegando assina aqui:</p>
-            <input type="text" name="responsavel" placeholder="Nome de quem está pegando" required style="width:100%;padding:10px;border:1px solid #ccc;border-radius:6px;margin-bottom:10px;">
-            <canvas id="assinatura-canvas" width="600" height="200" style="width:100%;max-width:600px;height:160px;border:1px dashed #999;border-radius:8px;background:#fff;touch-action:none;"></canvas>
-            <input type="hidden" name="assinatura" id="assinatura-input">
-            <div style="margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;">
-              <button type="button" onclick="limparAssinatura()">Limpar assinatura</button>
-            </div>
+            <p style="font-size:14px;margin-bottom:8px;"><b>Cautela em papel</b> — quem está pegando:</p>
+            <input type="text" name="responsavel" placeholder="Nome de quem está pegando" required style="width:100%;padding:10px;border:1px solid #ccc;border-radius:6px;margin-bottom:6px;">
+            <p style="font-size:13px;color:#666;">Ao confirmar, abre a cautela pra <b>imprimir</b>. Ele assina de caneta, tira foto e sobe a foto de volta na cautela.</p>
           </div>
           <button type="submit" class="btn-confirmar">Mandar pra obra</button>
         </form>
@@ -79,7 +76,7 @@
         <table>
           <tr><th>Ferramenta</th><th>Obra</th><th>Qtd</th><th>Desde</th><th>Responsável</th><th></th></tr>
           {% for m in em_obra %}
-          <tr><td>{{ m.ferramenta_nome }} <span class="selo-comprar">Em obra</span></td><td><a href="/obras/{{ m.obra_id }}">{{ m.obra_nome }}</a></td><td>{{ m.quantidade_aberta }}</td><td>{{ m.retirado_em }}</td><td>{{ m.responsavel or m.retirado_por }}</td>{% if m.cautela_grupo %}<td style="white-space:nowrap;"><a href="/ferramentas/cautela/{{ m.cautela_grupo }}" class="btn-cancelar" style="min-height:32px;padding:6px 14px;font-size:13px;">Ver cautela</a> <a href="/ferramentas/movimento/{{ m.id }}/devolver" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Voltar pro estoque</a></td>{% else %}<td><a href="/ferramentas/movimento/{{ m.id }}/devolver" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Voltar pro estoque</a></td>{% endif %}</tr>
+          <tr><td>{{ m.ferramenta_nome }} <span class="selo-comprar">Em obra</span>{% if m.cautela_grupo %}{% if m.cautela_foto_arquivo or m.assinatura %} <span class="selo-estoque">Assinada</span>{% else %} <span class="selo-comprar">Aguardando foto assinada</span>{% endif %}{% endif %}</td><td><a href="/obras/{{ m.obra_id }}">{{ m.obra_nome }}</a></td><td>{{ m.quantidade_aberta }}</td><td>{{ m.retirado_em }}</td><td>{{ m.responsavel or m.retirado_por }}</td>{% if m.cautela_grupo %}<td style="white-space:nowrap;">{% if not m.cautela_foto_arquivo %}<a href="/ferramentas/cautela/{{ m.cautela_grupo }}#foto-assinada" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Subir foto assinada</a> {% endif %}<a href="/ferramentas/cautela/{{ m.cautela_grupo }}" class="btn-cancelar" style="min-height:32px;padding:6px 14px;font-size:13px;">Ver cautela</a> <a href="/ferramentas/movimento/{{ m.id }}/devolver" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Voltar pro estoque</a></td>{% else %}<td><a href="/ferramentas/movimento/{{ m.id }}/devolver" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Voltar pro estoque</a></td>{% endif %}</tr>
           {% else %}
           <tr><td colspan="6">Nenhuma ferramenta em obra. Tudo no estoque.</td></tr>
           {% endfor %}
@@ -90,7 +87,7 @@
         <table>
           <tr><th>Ferramentas</th><th>Obra</th><th>Responsável</th><th>Baixa</th><th></th></tr>
           {% for b in baixadas %}
-          <tr><td>{{ b.itens }} <span class="selo-estoque">Baixada</span></td><td>{{ b.obra_nome }}</td><td>{{ b.responsavel }}{% if b.devolvido_responsavel %}<br><small style="color:#666;">devolveu: {{ b.devolvido_responsavel }}</small>{% endif %}</td><td>{{ b.devolvido_data_hora or b.devolvido_em }}</td><td><a href="/ferramentas/cautela/{{ b.cautela_grupo }}" class="btn-cancelar" style="min-height:32px;padding:6px 14px;font-size:13px;">Ver cautela</a></td></tr>
+          <tr><td>{{ b.itens }} <span class="selo-estoque">Baixada</span>{% if b.cautela_foto_arquivo or b.assinatura %} <span class="selo-estoque">Assinada</span>{% else %} <span class="selo-comprar">Aguardando foto assinada</span>{% endif %}</td><td>{{ b.obra_nome }}</td><td>{{ b.responsavel }}{% if b.devolvido_responsavel %}<br><small style="color:#666;">devolveu: {{ b.devolvido_responsavel }}</small>{% endif %}</td><td>{{ b.devolvido_data_hora or b.devolvido_em }}</td><td style="white-space:nowrap;">{% if not b.cautela_foto_arquivo %}<a href="/ferramentas/cautela/{{ b.cautela_grupo }}#foto-assinada" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Subir foto assinada</a> {% endif %}<a href="/ferramentas/cautela/{{ b.cautela_grupo }}" class="btn-cancelar" style="min-height:32px;padding:6px 14px;font-size:13px;">Ver cautela</a></td></tr>
           {% else %}
           <tr><td colspan="5">Nenhuma cautela baixada ainda.</td></tr>
           {% endfor %}
@@ -121,40 +118,6 @@
         </table>
       </div>
       <script>
-        (function () {
-          var canvas = document.getElementById('assinatura-canvas');
-          if (!canvas) return;
-          var ctx = canvas.getContext('2d');
-          ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.strokeStyle = '#111';
-          var desenhando = false, assinou = false;
-          function pos(e) {
-            var r = canvas.getBoundingClientRect();
-            var t = e.touches ? e.touches[0] : e;
-            return { x: (t.clientX - r.left) * canvas.width / r.width,
-                     y: (t.clientY - r.top) * canvas.height / r.height };
-          }
-          function inicio(e) { e.preventDefault(); desenhando = true; var p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }
-          function move(e) { if (!desenhando) return; e.preventDefault(); var p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); assinou = true; }
-          function fim() { desenhando = false; }
-          canvas.addEventListener('mousedown', inicio);
-          canvas.addEventListener('mousemove', move);
-          document.addEventListener('mouseup', fim);
-          canvas.addEventListener('touchstart', inicio, { passive: false });
-          canvas.addEventListener('touchmove', move, { passive: false });
-          canvas.addEventListener('touchend', fim);
-          window.limparAssinatura = function () {
-            ctx.clearRect(0, 0, canvas.width, canvas.height); assinou = false;
-            document.getElementById('assinatura-input').value = '';
-          };
-          document.getElementById('form-mandar').addEventListener('submit', function (e) {
-            if (!assinou) {
-              e.preventDefault();
-              alert('Falta a assinatura de quem está pegando. Assine no quadro.');
-              return;
-            }
-            document.getElementById('assinatura-input').value = canvas.toDataURL('image/png');
-          });
-        })();
         function addLinha() {
           var linhas = document.getElementById('linhas-ferramenta');
           var clone = linhas.querySelector('.linha-ferramenta').cloneNode(true);

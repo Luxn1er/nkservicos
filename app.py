@@ -121,6 +121,9 @@ MAX_BACKUPS = 7
 # (Recebida) tem que ter o comprovante anexado. Sem comprovante, a
 # baixa e bloqueada no servidor.
 PASTA_COMPROVANTES = os.path.join(os.path.dirname(os.path.abspath(BANCO)), "comprovantes")
+# Foto da cautela de ferramentas assinada no papel: mesma pasta mae do
+# banco (na Render, /var/data/cautelas, disco persistente).
+PASTA_CAUTELAS = os.path.join(os.path.dirname(os.path.abspath(BANCO)), "cautelas")
 COMPROVANTE_EXTENSOES = {"jpg", "jpeg", "png", "webp", "pdf"}
 COMPROVANTE_TAMANHO_MAX = 10 * 1024 * 1024  # 10 MB
 COMPROVANTE_MIMETYPES = {
@@ -136,6 +139,10 @@ app.config["MAX_CONTENT_LENGTH"] = COMPROVANTE_TAMANHO_MAX + 1024 * 1024
 def arquivo_muito_grande(erro):
     if request.path.startswith("/ordem-compra"):
         return redirect(url_for("ordem_compra", aviso="comprovante_grande"))
+    if request.path.startswith("/ferramentas/cautela/"):
+        grupo = request.path.split("/")[3]
+        return redirect(url_for("ferramenta_cautela", grupo=grupo,
+                                aviso="foto_grande"))
     return "Arquivo muito grande.", 413
 
 
@@ -159,6 +166,14 @@ def _caminho_comprovante(nome_arquivo):
     if not re.fullmatch(r"comprovante-ordem-\d+\.(jpg|jpeg|png|webp|pdf)", nome):
         return None
     return os.path.join(PASTA_COMPROVANTES, nome)
+
+
+def _caminho_foto_cautela(nome_arquivo):
+    """Caminho seguro da foto da cautela assinada, ou None."""
+    nome = os.path.basename(nome_arquivo or "")
+    if not re.fullmatch(r"cautela-[\w-]+\.(jpg|jpeg|png|webp|pdf)", nome):
+        return None
+    return os.path.join(PASTA_CAUTELAS, nome)
 
 
 def _copiar_banco(destino):
@@ -520,7 +535,11 @@ def criar_banco():
                 cautela_grupo TEXT NOT NULL DEFAULT '',
                 devolvido_responsavel TEXT NOT NULL DEFAULT '',
                 quantidade_devolvida INTEGER NOT NULL DEFAULT 0,
-                devolvido_data_hora TEXT NOT NULL DEFAULT ''
+                devolvido_data_hora TEXT NOT NULL DEFAULT '',
+                cautela_foto_arquivo TEXT NOT NULL DEFAULT '',
+                cautela_foto_nome TEXT NOT NULL DEFAULT '',
+                cautela_baixa_foto_arquivo TEXT NOT NULL DEFAULT '',
+                cautela_baixa_foto_nome TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS sistema_meta (
                 chave TEXT PRIMARY KEY,
@@ -555,6 +574,10 @@ def criar_banco():
             "ALTER TABLE ferramenta_obra ADD COLUMN devolvido_responsavel TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE ferramenta_obra ADD COLUMN quantidade_devolvida INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE ferramenta_obra ADD COLUMN devolvido_data_hora TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ferramenta_obra ADD COLUMN cautela_foto_arquivo TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ferramenta_obra ADD COLUMN cautela_foto_nome TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ferramenta_obra ADD COLUMN cautela_baixa_foto_arquivo TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ferramenta_obra ADD COLUMN cautela_baixa_foto_nome TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 conexao.execute(_sql)
@@ -856,6 +879,8 @@ def cautelas_baixadas(limite=20):
     try:
         linhas = [dict(l) for l in conexao.execute(
             "SELECT fo.cautela_grupo, fo.responsavel, fo.devolvido_responsavel, "
+            "MAX(fo.cautela_foto_arquivo) AS cautela_foto_arquivo, "
+            "MAX(fo.assinatura) AS assinatura, "
             "fo.devolvido_data_hora, fo.devolvido_em, o.nome AS obra_nome, "
             "GROUP_CONCAT(f.nome || ' x' || fo.quantidade, ', ') AS itens "
             "FROM ferramenta_obra fo "
@@ -2067,17 +2092,18 @@ def ferramenta_excluir(ferramenta_id):
 
 
 def _ler_mandar_ferramentas(form):
-    """Valida obra + itens + cautela (responsavel e assinatura).
-    Devolve (obra, itens, erro, responsavel, assinatura)."""
+    """Valida obra + itens + cautela em papel (so o responsavel;
+    a assinatura e de caneta na cautela impressa, foto sobe depois).
+    Devolve (obra, itens, erro, responsavel)."""
     try:
         obra_id = int(form.get("obra_id") or "")
     except ValueError:
-        return None, None, "Escolha a obra.", "", ""
+        return None, None, "Escolha a obra.", ""
     obra = obra_por_id(obra_id)
     if not obra:
-        return None, None, "Obra nao encontrada.", "", ""
+        return None, None, "Obra nao encontrada.", ""
     if obra["status"] == "Concluída":
-        return None, None, "Obra concluida nao recebe ferramenta.", "", ""
+        return None, None, "Obra concluida nao recebe ferramenta.", ""
     ids = form.getlist("ferramenta_id")
     qtds = form.getlist("quantidade")
     itens = {}
@@ -2087,47 +2113,41 @@ def _ler_mandar_ferramentas(form):
         try:
             fid, qtd = int(fid_txt), int(qtd_txt or "")
         except ValueError:
-            return None, None, "Quantidade tem que ser numero inteiro.", "", ""
+            return None, None, "Quantidade tem que ser numero inteiro.", ""
         if qtd < 1:
-            return None, None, "Quantidade tem que ser pelo menos 1.", "", ""
+            return None, None, "Quantidade tem que ser pelo menos 1.", ""
         itens[fid] = itens.get(fid, 0) + qtd
     if not itens:
-        return None, None, "Escolha pelo menos uma ferramenta.", "", ""
+        return None, None, "Escolha pelo menos uma ferramenta.", ""
     lista = []
     for fid, qtd in itens.items():
         ferramenta = buscar_ferramenta(fid)
         if not ferramenta:
-            return None, None, "Ferramenta nao encontrada.", "", ""
+            return None, None, "Ferramenta nao encontrada.", ""
         if qtd > ferramenta["disponivel"]:
             return None, None, (f'So tem {ferramenta["disponivel"]} '
-                                f'"{ferramenta["nome"]}" disponivel no estoque.'), "", ""
+                                f'"{ferramenta["nome"]}" disponivel no estoque.'), ""
         lista.append({"ferramenta": ferramenta, "quantidade": qtd})
     responsavel = (form.get("responsavel") or "").strip()
-    assinatura = (form.get("assinatura") or "").strip()
     if not responsavel:
-        return None, None, "Informe o nome de quem esta pegando a ferramenta (cautela).", "", ""
-    if not assinatura.startswith("data:image/") or len(assinatura) < 200:
-        return None, None, "Falta a assinatura de quem esta pegando. Assine no quadro antes de mandar.", "", ""
-    if len(assinatura) > 600000:
-        return None, None, "Assinatura muito grande. Limpe e assine de novo.", "", ""
-    return obra, lista, None, responsavel, assinatura
+        return None, None, "Informe o nome de quem esta pegando a ferramenta (cautela).", ""
+    return obra, lista, None, responsavel
 
 
 @app.route("/ferramentas/mandar", methods=["POST"])
 @login_obrigatorio
 def ferramenta_mandar():
-    obra, itens, erro, responsavel, assinatura = _ler_mandar_ferramentas(request.form)
+    obra, itens, erro, responsavel = _ler_mandar_ferramentas(request.form)
     if erro:
         return redirect(url_for("ferramentas", aviso="erro_mandar", erro=erro))
     return render_template("ferramenta_mandar_confirmar.html", obra=obra,
-                           itens=itens, responsavel=responsavel,
-                           assinatura=assinatura, **contexto())
+                           itens=itens, responsavel=responsavel, **contexto())
 
 
 @app.route("/ferramentas/mandar/confirmar", methods=["POST"])
 @login_obrigatorio
 def ferramenta_mandar_confirmar():
-    obra, itens, erro, responsavel, assinatura = _ler_mandar_ferramentas(request.form)
+    obra, itens, erro, responsavel = _ler_mandar_ferramentas(request.form)
     if erro:
         return redirect(url_for("ferramentas", aviso="erro_mandar", erro=erro))
     grupo = datetime.now().strftime("%Y%m%d%H%M%S") + "-" + str(obra["id"])
@@ -2135,19 +2155,20 @@ def ferramenta_mandar_confirmar():
     try:
         for item in itens:
             conexao.execute(
-                "INSERT INTO ferramenta_obra (ferramenta_id, obra_id, quantidade, retirado_por, retirado_em, responsavel, assinatura, cautela_grupo) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ferramenta_obra (ferramenta_id, obra_id, quantidade, retirado_por, retirado_em, responsavel, cautela_grupo) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (item["ferramenta"]["id"], obra["id"], item["quantidade"],
                  session.get("nome") or "",
                  datetime.now().strftime("%Y-%m-%d %H:%M"),
-                 responsavel, assinatura, grupo))
+                 responsavel, grupo))
         conexao.commit()
     finally:
         conexao.close()
     registrar_historico(
         "Ferramenta para obra (cautela)",
         "; ".join(f'{i["quantidade"]}x {i["ferramenta"]["nome"]}' for i in itens)
-        + f' para a obra "{obra["nome"]}", responsavel {responsavel} (assinou a cautela).')
+        + f' para a obra "{obra["nome"]}", responsavel {responsavel} '
+          '(cautela em papel, aguardando foto assinada).')
     return redirect(url_for("ferramenta_cautela", grupo=grupo))
 
 
@@ -2178,14 +2199,115 @@ def ferramenta_cautela(grupo):
         status_cautela = "Devolvida parcial"
     else:
         status_cautela = "Baixada"
+    foto_arquivo = primeiro.get("cautela_foto_arquivo") or ""
+    baixa_foto_arquivo = primeiro.get("cautela_baixa_foto_arquivo") or ""
+    assinatura = primeiro.get("assinatura") or ""
     return render_template("ferramenta_cautela.html", movimentos=movimentos,
                            status_cautela=status_cautela,
                            obra_nome=primeiro["obra_nome"],
                            responsavel=primeiro.get("responsavel") or "",
-                           assinatura=primeiro.get("assinatura") or "",
+                           assinatura=assinatura,
+                           foto_arquivo=foto_arquivo,
+                           baixa_foto_arquivo=baixa_foto_arquivo,
+                           assinada=bool(foto_arquivo or assinatura),
+                           aviso=request.args.get("aviso"),
                            data=primeiro.get("retirado_em") or "",
                            registrado_por=primeiro.get("retirado_por") or "",
                            grupo=grupo, **contexto())
+
+
+@app.route("/ferramentas/cautela/<grupo>/foto", methods=["GET", "POST"])
+@login_obrigatorio
+def ferramenta_cautela_foto(grupo):
+    """Foto da cautela assinada no papel (saida ou baixa).
+
+    POST sobe/troca a foto (JPG/PNG/WEBP/PDF ate 10 MB, mesmo padrao
+    do comprovante), guardada no disco persistente. GET mostra a foto.
+    tipo=baixa guarda a foto da cautela com a devolucao assinada."""
+    tipo = "baixa" if (request.args.get("tipo") == "baixa"
+                       or request.form.get("tipo") == "baixa") else "saida"
+    coluna = ("cautela_baixa_foto_arquivo" if tipo == "baixa"
+              else "cautela_foto_arquivo")
+    coluna_nome = ("cautela_baixa_foto_nome" if tipo == "baixa"
+                   else "cautela_foto_nome")
+    conexao = conectar()
+    try:
+        linhas = [dict(l) for l in conexao.execute(
+            "SELECT fo.*, f.nome AS ferramenta_nome, o.nome AS obra_nome "
+            "FROM ferramenta_obra fo "
+            "JOIN ferramentas f ON f.id = fo.ferramenta_id "
+            "JOIN obras o ON o.id = fo.obra_id "
+            "WHERE fo.cautela_grupo = ? ORDER BY fo.id", (grupo,))]
+        if not linhas:
+            if request.method == "POST":
+                return redirect(url_for("ferramentas", aviso="nao_encontrada"))
+            return "Cautela nao encontrada.", 404
+        primeiro = linhas[0]
+        if request.method == "GET":
+            caminho = _caminho_foto_cautela(primeiro.get(coluna))
+            if not caminho or not os.path.isfile(caminho):
+                return "Essa cautela ainda nao tem foto assinada.", 404
+            extensao = caminho.rsplit(".", 1)[-1].lower()
+            return send_file(
+                caminho, mimetype=COMPROVANTE_MIMETYPES.get(extensao),
+                as_attachment=False,
+                download_name=primeiro.get(coluna_nome)
+                or os.path.basename(caminho))
+        arquivo = request.files.get("foto")
+        if not arquivo or not (arquivo.filename or "").strip():
+            return redirect(url_for("ferramenta_cautela", grupo=grupo,
+                                    aviso="foto_vazia"))
+        nome_original = os.path.basename(arquivo.filename.strip())[:200]
+        extensao = (nome_original.rsplit(".", 1)[-1].lower()
+                    if "." in nome_original else "")
+        if extensao not in COMPROVANTE_EXTENSOES:
+            return redirect(url_for("ferramenta_cautela", grupo=grupo,
+                                    aviso="foto_invalida"))
+        arquivo.stream.seek(0, os.SEEK_END)
+        tamanho = arquivo.stream.tell()
+        arquivo.stream.seek(0)
+        if tamanho <= 0:
+            return redirect(url_for("ferramenta_cautela", grupo=grupo,
+                                    aviso="foto_vazia"))
+        if tamanho > COMPROVANTE_TAMANHO_MAX:
+            return redirect(url_for("ferramenta_cautela", grupo=grupo,
+                                    aviso="foto_grande"))
+        cabecalho = arquivo.stream.read(16)
+        arquivo.stream.seek(0)
+        if not _comprovante_valido(extensao, cabecalho):
+            return redirect(url_for("ferramenta_cautela", grupo=grupo,
+                                    aviso="foto_invalida"))
+        os.makedirs(PASTA_CAUTELAS, exist_ok=True)
+        grupo_seguro = re.sub(r"[^\w-]", "-", grupo)
+        prefixo = "cautela-baixa-" if tipo == "baixa" else "cautela-"
+        nome_arquivo = f"{prefixo}{grupo_seguro}.{extensao}"
+        destino = os.path.join(PASTA_CAUTELAS, nome_arquivo)
+        temporario = f"{destino}.tmp-{os.getpid()}-{secrets.token_hex(4)}"
+        arquivo.save(temporario)
+        os.replace(temporario, destino)
+        antigo = _caminho_foto_cautela(primeiro.get(coluna))
+        if antigo and os.path.abspath(antigo) != os.path.abspath(destino):
+            try:
+                os.remove(antigo)
+            except OSError:
+                pass
+        conexao.execute(
+            f"UPDATE ferramenta_obra SET {coluna} = ?, {coluna_nome} = ? "
+            "WHERE cautela_grupo = ?",
+            (nome_arquivo, nome_original, grupo))
+        conexao.commit()
+        itens_txt = ", ".join(
+            f'{l["quantidade"]}x {l["ferramenta_nome"]}' for l in linhas)
+        registrar_historico(
+            "Foto da cautela assinada" if tipo == "saida"
+            else "Foto da cautela com baixa assinada",
+            f'Foto "{nome_original}" subida na cautela da obra '
+            f'"{primeiro["obra_nome"]}" ({itens_txt}), responsavel '
+            f'{primeiro.get("responsavel") or ""}.')
+    finally:
+        conexao.close()
+    return redirect(url_for("ferramenta_cautela", grupo=grupo,
+                            aviso="foto_anexada"))
 
 
 @app.route("/ferramentas/movimento/<int:movimento_id>/devolver", methods=["GET", "POST"])

@@ -39,24 +39,48 @@
           <img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços" style="height:56px;">
           <div><h1 style="margin:0;">Cautela de Ferramentas</h1><p style="margin:2px 0;color:#555;">NK Serviços — Engenharia e Telecomunicações</p></div>
         </div>
-        <p style="font-size:15px;">Saída: <b>{{ data }}</b> &nbsp;|&nbsp; Obra: <b>{{ obra_nome }}</b> &nbsp;|&nbsp; Registrado por: {{ registrado_por }} &nbsp;|&nbsp; Status: <b>{{ status_cautela }}</b></p>
+        <p style="font-size:15px;">Saída: <b>{{ data }}</b> &nbsp;|&nbsp; Obra: <b>{{ obra_nome }}</b> &nbsp;|&nbsp; Registrado por: {{ registrado_por }} &nbsp;|&nbsp; Status: <b>{{ status_cautela }}</b> &nbsp;|&nbsp; {% if assinada %}<span class="selo-estoque">Assinada</span>{% else %}<span class="selo-comprar">Aguardando foto assinada</span>{% endif %}</p>
         <table style="margin:14px 0;">
           <tr><th>Ferramenta</th><th>Saiu</th><th>Devolvida</th><th>Em aberto</th></tr>
           {% for m in movimentos %}<tr><td>{{ m.ferramenta_nome }}</td><td>{{ m.quantidade }}</td><td>{{ m.quantidade_devolvida or 0 }}</td><td>{{ m.quantidade_aberta }}</td></tr>{% endfor %}
         </table>
         <p style="font-size:15px;line-height:1.5;">Eu, <b>{{ responsavel }}</b>, recebi as ferramentas acima para uso na obra <b>{{ obra_nome }}</b>. Vou cuidar delas e devolver ao estoque ao fim do uso. Se perder ou danificar, respondo pela ferramenta.</p>
-        {% if status_cautela != "Aberta" %}
         <div style="border-top:1px solid #ddd;margin-top:18px;padding-top:14px;">
           <h2 style="margin:0 0 8px;">Devolução / baixa — {{ status_cautela }}</h2>
           {% for m in movimentos %}{% if m.quantidade_devolvida %}
           <p style="font-size:15px;margin:4px 0;">{{ m.quantidade_devolvida }}x {{ m.ferramenta_nome }} devolvida{% if m.devolvido_data_hora %} em <b>{{ m.devolvido_data_hora }}</b>{% endif %}{% if m.devolvido_responsavel %} por <b>{{ m.devolvido_responsavel }}</b>{% endif %}{% if m.quantidade_aberta %} — ainda faltam {{ m.quantidade_aberta }} em aberto{% else %} — baixa total{% endif %}.</p>
           {% endif %}{% endfor %}
+          {% if status_cautela == "Aberta" %}<p style="font-size:14px;color:#555;">Preencher na devolução: Data ____/____/________ &nbsp; Quem devolveu: ______________________</p>{% endif %}
+          <div style="margin-top:30px;max-width:380px;">
+            <div style="border-top:1px solid #333;padding-top:6px;font-size:14px;">{% for m in movimentos %}{% if m.devolvido_responsavel %}{{ m.devolvido_responsavel }}{% endif %}{% endfor %}<br><small style="color:#666;">Assinatura de quem devolveu</small></div>
+          </div>
         </div>
-        {% endif %}
-        <div style="margin-top:26px;max-width:380px;">
+        <div style="margin-top:40px;max-width:380px;">
           {% if assinatura %}<img src="{{ assinatura }}" alt="Assinatura de {{ responsavel }}" style="max-width:340px;width:100%;display:block;">{% endif %}
-          <div style="border-top:1px solid #333;padding-top:6px;font-size:14px;">{{ responsavel }}<br><small style="color:#666;">Assinatura de quem pegou</small></div>
+          <div style="border-top:1px solid #333;padding-top:6px;font-size:14px;">{{ responsavel }}<br><small style="color:#666;">Assinatura de quem pegou{% if not assinatura %} (assinar de caneta){% endif %}</small></div>
         </div>
+      </div>
+      <div class="painel no-print" id="foto-assinada" style="margin-bottom:20px;padding:20px;">
+        <h2 style="margin-top:0;">Foto da cautela assinada</h2>
+        {% if aviso == "foto_anexada" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;">Foto subida. Cautela assinada.</p>
+        {% elif aviso == "foto_vazia" %}<p style="background:#fde8e8;padding:10px;border-radius:4px;font-size:14px;">Escolha a foto antes de subir.</p>
+        {% elif aviso == "foto_invalida" %}<p style="background:#fde8e8;padding:10px;border-radius:4px;font-size:14px;">Arquivo inválido. Suba foto JPG/PNG/WEBP ou PDF.</p>
+        {% elif aviso == "foto_grande" %}<p style="background:#fde8e8;padding:10px;border-radius:4px;font-size:14px;">Foto muito grande. Limite de 10 MB.</p>{% endif %}
+        <p style="font-size:14px;">{% if assinada %}<span class="selo-estoque">Assinada</span>{% else %}<span class="selo-comprar">Aguardando foto assinada</span> Imprime a cautela, ele assina de caneta, tira foto e sobe aqui.{% endif %}</p>
+        {% if foto_arquivo %}<p><a href="/ferramentas/cautela/{{ grupo }}/foto" target="_blank" rel="noopener" class="btn-cancelar">Ver foto assinada</a></p>{% endif %}
+        <form method="post" action="/ferramentas/cautela/{{ grupo }}/foto" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="file" name="foto" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" required>
+          <button type="submit" class="btn-confirmar">{% if foto_arquivo %}Trocar foto assinada{% else %}Subir foto assinada{% endif %}</button>
+        </form>
+        {% if status_cautela != "Aberta" %}
+        <h2>Foto da cautela com a baixa assinada</h2>
+        {% if baixa_foto_arquivo %}<p><a href="/ferramentas/cautela/{{ grupo }}/foto?tipo=baixa" target="_blank" rel="noopener" class="btn-cancelar">Ver foto da baixa</a></p>{% endif %}
+        <form method="post" action="/ferramentas/cautela/{{ grupo }}/foto" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="hidden" name="tipo" value="baixa">
+          <input type="file" name="foto" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" required>
+          <button type="submit" class="btn-confirmar">{% if baixa_foto_arquivo %}Trocar foto da baixa{% else %}Subir foto da baixa{% endif %}</button>
+        </form>
+        {% endif %}
       </div>
       <p class="no-print acoes-confirmar">
         <button onclick="window.print()" class="btn-confirmar">Imprimir / Baixar cautela</button>

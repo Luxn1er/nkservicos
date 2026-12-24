@@ -41,14 +41,12 @@
           <tr><th>Ferramenta</th><th>Quantidade</th><th>Fica no estoque</th></tr>
           {% for i in itens %}<tr><td>{{ i.ferramenta.nome }}</td><td>{{ i.quantidade }}</td><td>{{ i.ferramenta.disponivel - i.quantidade }}</td></tr>{% endfor %}
         </table>
-        <p style="padding:10px 15px;font-size:14px;">Responsável: <b>{{ responsavel }}</b> (assinou a cautela)</p>
-        <p style="padding:0 15px;"><img src="{{ assinatura }}" alt="Assinatura" style="max-width:320px;width:100%;border:1px solid #ddd;border-radius:8px;background:#fff;"></p>
-        <p style="padding:10px 15px;font-size:13px;color:#666;">Fica na obra até voltar pro estoque. Ao confirmar, abre a cautela pra imprimir.</p>
+        <p style="padding:10px 15px;font-size:14px;">Responsável: <b>{{ responsavel }}</b></p>
+        <p style="padding:10px 15px;font-size:13px;color:#666;">Fica na obra até voltar pro estoque. Ao confirmar, abre a cautela pra <b>imprimir</b>: ele assina de caneta, tira foto e sobe a foto de volta na cautela.</p>
         <div class="acoes-confirmar" style="padding:0 15px 15px;">
           <form method="post" action="/ferramentas/mandar/confirmar">
             <input type="hidden" name="obra_id" value="{{ obra.id }}">
             <input type="hidden" name="responsavel" value="{{ responsavel }}">
-            <input type="hidden" name="assinatura" value="{{ assinatura }}">
             {% for i in itens %}<input type="hidden" name="ferramenta_id" value="{{ i.ferramenta.id }}"><input type="hidden" name="quantidade" value="{{ i.quantidade }}">{% endfor %}
             <button type="submit" class="btn-confirmar">Confirmar</button>
           </form>
