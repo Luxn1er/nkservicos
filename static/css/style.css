@@ -404,3 +404,56 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #86efac; border-c
 .aba-status.ativa { background: var(--green, #2e7d32); color: #fff; }
 .form-status-obra { margin-top: 6px; }
 .form-status-obra select { padding: 4px 6px; font-size: 13px; border: 1px solid #ccc; border-radius: 6px; max-width: 150px; }
+
+/* ---- Botoes secundarios/adicionar (v12) ----
+   Padrao leve: adicionar nao compete com o Confirmar verde cheio.
+   Especificidade alta de proposito: a regra generica
+   ".filtro button:not(.btn-icone)" pintava estes botoes de verde
+   cheio com texto laranja/tracejado por cima do estilo proprio. */
+button.btn-adicionar-item, .filtro button.btn-adicionar-item,
+button.btn-secundario, .filtro button.btn-secundario, a.btn-secundario {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 10px 18px;
+  background: #f0fdf4; color: var(--green-dark);
+  border: 1px solid #86c79a; border-radius: 999px;
+  font-size: 14px; font-weight: 700; line-height: 1.2;
+  cursor: pointer; box-shadow: none; text-decoration: none;
+  transition: background .15s ease, border-color .15s ease, transform .1s ease;
+}
+button.btn-adicionar-item:hover, .filtro button.btn-adicionar-item:hover,
+button.btn-secundario:hover, .filtro button.btn-secundario:hover, a.btn-secundario:hover {
+  background: var(--green-soft); border-color: var(--green); color: var(--green-dark); text-decoration: none;
+}
+button.btn-adicionar-item:active, button.btn-secundario:active, a.btn-secundario:active { transform: scale(.98); }
+button.btn-adicionar-item:focus-visible, button.btn-secundario:focus-visible, a.btn-secundario:focus-visible {
+  outline: 2px solid var(--green); outline-offset: 2px;
+}
+.btn-adicionar-icone {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; flex: 0 0 20px;
+  border-radius: 50%; background: var(--green); color: #fff;
+  font-size: 15px; font-weight: 700; line-height: 1;
+}
+/* Remover item: pequeno e discreto, alinhado com a linha. */
+button.btn-remover-item, .filtro button.btn-remover-item, .form-ordem button.btn-remover-item {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; min-width: 40px; min-height: 40px;
+  padding: 0; background: #fff; color: #dc2626;
+  border: 1px solid #fecaca; border-radius: 10px;
+  font-size: 14px; font-weight: 700; line-height: 1; cursor: pointer; box-shadow: none;
+  transition: background .15s ease, border-color .15s ease;
+}
+button.btn-remover-item:hover, .filtro button.btn-remover-item:hover { background: #fef2f2; border-color: #fca5a5; }
+button.btn-remover-item:focus-visible { outline: 2px solid #f87171; outline-offset: 2px; }
+/* Mini (salvar minimo no estoque): mesmo verde leve. */
+button.btn-mini, .filtro button.btn-mini {
+  background: #f0fdf4; color: var(--green-dark); border: 1px solid #86c79a;
+  border-radius: 999px; padding: 7px 14px; font-weight: 700; cursor: pointer; box-shadow: none;
+}
+button.btn-mini:hover { background: var(--green-soft); }
+@media (max-width: 768px) {
+  button.btn-adicionar-item, .filtro button.btn-adicionar-item { flex: 1 1 auto; }
+  button.btn-remover-item, .filtro button.btn-remover-item, .form-ordem button.btn-remover-item {
+    width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  }
+}

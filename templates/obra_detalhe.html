@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ obra.nome }} - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=9">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
 </head>
 <body>
   <header class="topo">
@@ -83,7 +83,7 @@
           <tr><td><b>Gasto total</b></td><td><b><span class="dinheiro">R$ {{ obra.financeiro.gasto_total|brl }}</span></b></td></tr>
           <tr><td><b>Saldo (valor − gasto total)</b></td><td><b><span class="dinheiro">R$ {{ obra.financeiro.saldo|brl }}</span></b></td></tr>
         </table>
-        <p style="padding: 10px 15px; font-size: 13px; color: #666;">Retiradas registradas: <span class="dinheiro">R$ {{ obra.financeiro.retiradas_total|brl }}</span> — esse valor já está dentro do gasto base, por isso não é somado de novo.</p>
+        <p style="padding: 10px 15px; font-size: 13px; color: #666;">Retiradas registradas: <span class="dinheiro">R$ {{ obra.financeiro.retiradas_total|brl }}</span></p>
       </div>
       <div class="painel" style="margin-bottom: 20px;">
         <h2>Ferramentas nesta obra</h2>
@@ -133,7 +133,6 @@
       {% if not obra.excluida_em %}
       <div class="painel" style="margin-top: 20px;">
         <h2>Excluir obra</h2>
-        <p style="padding: 0 15px 10px; font-size: 14px; color: #666;">Sai das listas, mas nada é apagado e dá pra restaurar depois.</p>
         <div class="acoes-confirmar" style="padding: 0 15px 15px;">
           <a href="/obras/{{ obra.id }}/excluir" class="btn-cancelar">Excluir obra</a>
         </div>

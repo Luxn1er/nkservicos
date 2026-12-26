@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cautela de Ferramentas - NK Serviços</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=11">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
 </head>
 <body>
   <header class="topo">
@@ -70,7 +70,7 @@
         {% if foto_arquivo %}<p><a href="/ferramentas/cautela/{{ grupo }}/foto" target="_blank" rel="noopener" class="btn-cancelar">Ver foto assinada</a></p>{% endif %}
         <form method="post" action="/ferramentas/cautela/{{ grupo }}/foto" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
           <input type="file" name="foto" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" required>
-          <button type="submit" class="btn-confirmar">{% if foto_arquivo %}Trocar foto assinada{% else %}Subir foto assinada{% endif %}</button>
+          <button type="submit" class="{% if foto_arquivo %}btn-secundario{% else %}btn-confirmar{% endif %}">{% if foto_arquivo %}Trocar foto assinada{% else %}Subir foto assinada{% endif %}</button>
         </form>
         {% if status_cautela != "Aberta" %}
         <h2>Foto da cautela com a baixa assinada</h2>
@@ -78,7 +78,7 @@
         <form method="post" action="/ferramentas/cautela/{{ grupo }}/foto" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
           <input type="hidden" name="tipo" value="baixa">
           <input type="file" name="foto" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" required>
-          <button type="submit" class="btn-confirmar">{% if baixa_foto_arquivo %}Trocar foto da baixa{% else %}Subir foto da baixa{% endif %}</button>
+          <button type="submit" class="{% if baixa_foto_arquivo %}btn-secundario{% else %}btn-confirmar{% endif %}">{% if baixa_foto_arquivo %}Trocar foto da baixa{% else %}Subir foto da baixa{% endif %}</button>
         </form>
         {% endif %}
       </div>

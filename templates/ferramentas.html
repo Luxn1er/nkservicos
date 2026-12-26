@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ferramentas - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=11">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
 </head>
 <body>
   <header class="topo">
@@ -35,7 +35,6 @@
     </nav>
     <main class="conteudo">
       <h1>Ferramentas</h1>
-      <p class="subtitulo">Ferramenta de obra: manda pra obra e fica lá até voltar pro estoque.</p>
       {% if aviso == "cadastrada" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Ferramenta cadastrada.</p>
       {% elif aviso == "editada" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Ferramenta editada.</p>
       {% elif aviso == "excluida" %}<p style="background:#e8f5d8;padding:10px;border-radius:4px;font-size:14px;margin-bottom:15px;">Ferramenta excluída.</p>
@@ -61,7 +60,7 @@
               <input type="number" name="quantidade" min="1" value="1" required style="max-width:90px;" aria-label="Quantidade">
             </span>
           </div>
-          <button type="button" onclick="addLinha()">+ Outra ferramenta</button>
+          <button type="button" class="btn-adicionar-item" onclick="addLinha()"><span class="btn-adicionar-icone" aria-hidden="true">+</span> Outra ferramenta</button>
           <div style="flex:1 1 100%;border-top:1px solid #eee;padding-top:12px;">
             <p style="font-size:14px;margin-bottom:8px;"><b>Cautela em papel</b> — quem está pegando:</p>
             <input type="text" name="responsavel" placeholder="Nome de quem está pegando" required style="width:100%;padding:10px;border:1px solid #ccc;border-radius:6px;margin-bottom:6px;">

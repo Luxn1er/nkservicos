@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orçamento - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=11">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
 </head>
 <body>
   <header class="topo">
@@ -59,7 +59,6 @@
           <tr><th><b>Total do orçamento</b></th><td><b><span class="dinheiro">R$ {{ orcamento.resumo.total|brl }}</span></b></td></tr>
           {% if orcamento.observacao %}<tr><th>Observação</th><td>{{ orcamento.observacao }}</td></tr>{% endif %}
         </table>
-        {% if orcamento.resumo.tem_material_antigo %}<p style="padding: 0 15px; font-size: 13px; color: #666;">Itens de material são de orçamento antigo e continuam no total. Orçamento novo é só de serviços.</p>{% endif %}
         <div class="acoes-confirmar" style="padding: 15px;">
           {% if orcamento.obra_id %}<a href="/obras/{{ orcamento.obra_id }}" class="btn-confirmar">Ver obra</a>
           {% else %}<a href="/orcamento/{{ orcamento.id }}/virar-obra" class="btn-confirmar">Cliente aprovou — virar obra</a>{% endif %}

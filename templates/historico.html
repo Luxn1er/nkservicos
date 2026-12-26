@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Histórico - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=9">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
 </head>
 <body>
   <header class="topo">
@@ -42,7 +42,7 @@
             {% for n in nomes %}<option value="{{ n }}" {% if filtro == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
           </select>
           <button type="submit">Filtrar</button>
-          {% if filtro %}<a href="/historico" style="font-size: 14px;">Limpar filtro</a>{% endif %}
+          {% if filtro %}<a href="/historico" class="link-suave">Limpar filtro</a>{% endif %}
         </form>
       </div>
       <div class="painel">

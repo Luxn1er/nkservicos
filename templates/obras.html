@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Obras - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=9">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
 </head>
 <body>
   <header class="topo">
@@ -88,7 +88,6 @@
       {% if not lista_obras %}
       <p style="margin-top: 15px;">{% if mostrar == "excluidas" %}Nenhuma obra excluída.{% else %}Nenhuma obra neste filtro. Cadastre um cliente e depois uma obra para começar.{% endif %}</p>
       {% endif %}
-      <p class="nota-rodape">Gasto total = gasto base + NFS-e · Saldo = valor − gasto.</p>
     </main>
   </div>
 

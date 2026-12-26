@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Backup - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=9">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
 </head>
 <body>
   <header class="topo">
@@ -35,7 +35,6 @@
     </nav>
     <main class="conteudo">
       <h1>Backup</h1>
-      <p class="subtitulo">Cópia de segurança do banco de dados. Um backup automático por dia, guardando os 7 mais recentes.</p>
       {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
       {% if mensagem %}<p style="color: #2e7d32;">{{ mensagem }}</p>{% endif %}
       <div class="painel" style="margin-bottom: 20px; padding: 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orçamento - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=11">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
 </head>
 <body>
   <header class="topo">
@@ -36,7 +36,6 @@
     <main class="conteudo">
 
       <h1>Orçamento</h1>
-      <p class="subtitulo">Orçamento só de serviços da LPU. Material se resolve depois, na obra.</p>
       {% if aviso == "apagado" %}
       <p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Orçamento apagado.</p>
       {% elif aviso == "nao_encontrado" %}
@@ -70,7 +69,7 @@
           </div>
           {% if not servicos %}<p style="font-size: 13px; color: #666;">Nenhum serviço na LPU ainda. Cadastre em <a href="/lpu">LPU Serviços</a> pra cobrar pelos serviços aqui.</p>{% endif %}
           <div class="itens-acoes">
-            <button type="button" class="btn-adicionar-item" onclick="adicionarServicoOrcamento()">+ Adicionar serviço</button>
+            <button type="button" class="btn-adicionar-item" onclick="adicionarServicoOrcamento()"><span class="btn-adicionar-icone" aria-hidden="true">+</span> Adicionar serviço</button>
             <span class="total-ordem" id="resumo-orcamento">Total: <b>R$ 0,00</b></span>
           </div>
           <button type="submit" class="btn-confirmar">Conferir orçamento</button>
