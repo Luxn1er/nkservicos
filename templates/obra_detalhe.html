@@ -36,8 +36,11 @@
     <main class="conteudo">
       <h1>{{ obra.nome }}</h1>
       {% if criada %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra criada. Os materiais do estoque já foram retirados para ela e o pedido de compra, se criado, está Pendente aguardando o Financeiro.</p>{% endif %}
+      {% if obra.excluida_em %}<p style="background: #fde8e8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra <b>excluída</b> em {{ obra.excluida_em }}{% if obra.excluida_por %} por {{ obra.excluida_por }}{% endif %}. Nada foi apagado. <a href="/obras/{{ obra.id }}/restaurar"><b>Restaurar obra</b></a></p>{% endif %}
+      {% if aviso == "restaurada" %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra restaurada, de volta como {{ obra.status }}.</p>{% endif %}
       <p class="subtitulo">Cliente: {{ obra.cliente }} · <span class="selo-status {% if obra.status == 'Pausada' %}pausada{% elif obra.status == 'Concluída' %}concluida{% else %}andamento{% endif %}">{{ obra.status }}</span> · <a href="/obras">Voltar</a></p>
       {% if criada == "orcamento" %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Cliente aprovou o orçamento e ele virou esta obra, em andamento. Material segue o fluxo normal de retirada/compra.</p>{% endif %}
+      {% if not obra.excluida_em %}
       <div class="painel" style="margin-bottom: 20px;">
         <form method="post" action="/obras/{{ obra.id }}/status" class="filtro" style="flex-wrap: wrap; align-items: center;">
           <label for="status-obra"><b>Status da obra</b></label>
@@ -69,6 +72,7 @@
           <button type="submit" class="btn-confirmar">Salvar obra</button>
         </form>
       </div>
+      {% endif %}
       <div class="painel" style="margin-bottom: 20px;">
         <h2>Financeiro da obra</h2>
         <table>
@@ -126,6 +130,15 @@
           {% endfor %}
         </table>
       </div>
+      {% if not obra.excluida_em %}
+      <div class="painel" style="margin-top: 20px;">
+        <h2>Excluir obra</h2>
+        <p style="padding: 0 15px 10px; font-size: 14px; color: #666;">Sai das listas, mas nada é apagado e dá pra restaurar depois.</p>
+        <div class="acoes-confirmar" style="padding: 0 15px 15px;">
+          <a href="/obras/{{ obra.id }}/excluir" class="btn-cancelar">Excluir obra</a>
+        </div>
+      </div>
+      {% endif %}
     </main>
   </div>
 

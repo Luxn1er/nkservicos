@@ -578,6 +578,9 @@ def criar_banco():
             "ALTER TABLE ferramenta_obra ADD COLUMN cautela_foto_nome TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE ferramenta_obra ADD COLUMN cautela_baixa_foto_arquivo TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE ferramenta_obra ADD COLUMN cautela_baixa_foto_nome TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE obras ADD COLUMN excluida_em TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE obras ADD COLUMN excluida_por TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE obras ADD COLUMN status_anterior TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 conexao.execute(_sql)
@@ -675,12 +678,28 @@ criar_banco()
 _iniciar_backup_automatico()
 
 
-def listar_obras():
+def listar_obras(incluir_excluidas=False):
+    """Obras ativas por padrao; excluidas (lixeira) so quando pedido.
+    Excluir obra e reversivel: nada ligado a ela e apagado."""
     conexao = conectar()
     try:
-        return [dict(linha) for linha in conexao.execute("SELECT * FROM obras ORDER BY id")]
+        sql = "SELECT * FROM obras"
+        if not incluir_excluidas:
+            sql += " WHERE COALESCE(excluida_em, '') = ''"
+        sql += " ORDER BY id"
+        return [dict(linha) for linha in conexao.execute(sql)]
     finally:
         conexao.close()
+
+
+def obra_excluida(obra):
+    return bool(obra and (obra.get("excluida_em") or ""))
+
+
+def obra_ativa_por_nome(nome):
+    if not nome:
+        return None
+    return next((o for o in listar_obras() if o["nome"] == nome), None)
 
 
 def itens_da_ordem(conexao, ordem):
@@ -1193,9 +1212,9 @@ def financeiro_obra(obra):
     }
 
 
-def obras_com_financeiro():
+def obras_com_financeiro(incluir_excluidas=False):
     """Lista de obras, cada uma com o financeiro calculado."""
-    obras = listar_obras()
+    obras = listar_obras(incluir_excluidas=incluir_excluidas)
     for obra in obras:
         obra["financeiro"] = financeiro_obra(obra)
     return obras
@@ -1449,22 +1468,28 @@ def obras():
     # para nenhuma obra ficar escondida para sempre.
     mostrar = request.args.get("mostrar") or "andamento"
     todas = obras_com_financeiro()
+    excluidas = [o for o in obras_com_financeiro(incluir_excluidas=True)
+                 if obra_excluida(o)]
     filtros = {"andamento": "Em andamento", "pausadas": "Pausada",
                "concluidas": "Concluída"}
     if mostrar == "todas":
         lista = todas
+    elif mostrar == "excluidas":
+        lista = excluidas
     elif mostrar in filtros:
         lista = [o for o in todas if (o.get("status") or "") == filtros[mostrar]]
     else:
         mostrar = "andamento"
         lista = [o for o in todas if (o.get("status") or "") == "Em andamento"]
     ctx = contexto()
-    ctx["obras"] = lista
+    ctx["lista_obras"] = lista
     ctx["mostrar"] = mostrar
+    ctx["aviso"] = request.args.get("aviso")
     ctx["contagens"] = {chave: sum(1 for o in todas
                         if (o.get("status") or "") == status)
                         for chave, status in filtros.items()}
     ctx["contagens"]["todas"] = len(todas)
+    ctx["contagens"]["excluidas"] = len(excluidas)
     ctx["total_concluidas"] = ctx["contagens"]["concluidas"]
     return render_template("obras.html", **ctx)
 
@@ -2102,6 +2127,8 @@ def _ler_mandar_ferramentas(form):
     obra = obra_por_id(obra_id)
     if not obra:
         return None, None, "Obra nao encontrada.", ""
+    if obra_excluida(obra):
+        return None, None, "Obra excluida nao recebe ferramenta. Restaure a obra antes.", ""
     if obra["status"] == "Concluída":
         return None, None, "Obra concluida nao recebe ferramenta.", ""
     ids = form.getlist("ferramenta_id")
@@ -2366,6 +2393,8 @@ def obra_status(obra_id):
     obra = obra_por_id(obra_id)
     if not obra:
         return "Obra nao encontrada.", 404
+    if obra_excluida(obra):
+        return redirect(url_for("obra_detalhe", obra_id=obra_id, aviso="excluida"))
     novo = (request.form.get("status") or "").strip()
     if novo not in STATUS_OBRA:
         return redirect(url_for("obra_detalhe", obra_id=obra_id))
@@ -2397,6 +2426,8 @@ def obra_editar(obra_id):
     obra = obra_por_id(obra_id)
     if not obra:
         return "Obra nao encontrada.", 404
+    if obra_excluida(obra):
+        return redirect(url_for("obra_detalhe", obra_id=obra_id, aviso="excluida"))
     nome = (request.form.get("nome") or "").strip()
     cliente = (request.form.get("cliente") or "").strip()
     status = (request.form.get("status") or "").strip()
@@ -2432,6 +2463,79 @@ def obra_editar(obra_id):
         f'Obra "{obra["nome"]}" editada: nome "{nome}", cliente "{cliente}", '
         f'valor R$ {valor:.2f}, status {status}.')
     return redirect(url_for("obra_detalhe", obra_id=obra_id, aviso="editada"))
+
+
+@app.route("/obras/<int:obra_id>/excluir", methods=["GET", "POST"])
+@login_obrigatorio
+def obra_excluir(obra_id):
+    """Excluir obra = lixeira reversivel. Nada ligado e apagado e
+    estoque/gasto nao sao mexidos; restaurar volta tudo como estava."""
+    obra = obra_por_id(obra_id)
+    if not obra:
+        return "Obra nao encontrada.", 404
+    if obra_excluida(obra):
+        return redirect(url_for("obras", mostrar="excluidas"))
+    conexao = conectar()
+    try:
+        ordens_abertas = [dict(l) for l in conexao.execute(
+            "SELECT numero, fornecedor, valor, status FROM ordens_compra "
+            "WHERE obra = ? AND status IN ('Pendente', 'Aprovada') ORDER BY numero",
+            (obra["nome"],))]
+    finally:
+        conexao.close()
+    ferramentas_abertas = ferramentas_em_obra(obra_id)
+    if request.method == "POST":
+        agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+        conexao = conectar()
+        try:
+            conexao.execute(
+                "UPDATE obras SET status_anterior = status, excluida_em = ?, "
+                "excluida_por = ? WHERE id = ? AND COALESCE(excluida_em, '') = ''",
+                (agora, session.get("nome") or "", obra_id))
+            conexao.commit()
+        finally:
+            conexao.close()
+        avisos = []
+        if ferramentas_abertas:
+            avisos.append(f'{len(ferramentas_abertas)} ferramenta(s) em aberto')
+        if ordens_abertas:
+            avisos.append(f'{len(ordens_abertas)} ordem(ns) de compra pendente/aprovada')
+        registrar_historico(
+            "Excluir obra",
+            f'Obra "{obra["nome"]}" excluida (lixeira, da pra restaurar)'
+            + (f' — com {" e ".join(avisos)}.' if avisos else "."))
+        return redirect(url_for("obras", mostrar="excluidas", aviso="excluida"))
+    return render_template("obra_excluir.html", obra=obra,
+                           ferramentas_abertas=ferramentas_abertas,
+                           ordens_abertas=ordens_abertas, **contexto())
+
+
+@app.route("/obras/<int:obra_id>/restaurar", methods=["GET", "POST"])
+@login_obrigatorio
+def obra_restaurar(obra_id):
+    obra = obra_por_id(obra_id)
+    if not obra:
+        return "Obra nao encontrada.", 404
+    if not obra_excluida(obra):
+        return redirect(url_for("obra_detalhe", obra_id=obra_id))
+    if request.method == "POST":
+        status = obra.get("status_anterior") or obra["status"]
+        if status not in STATUS_OBRA:
+            status = "Em andamento"
+        conexao = conectar()
+        try:
+            conexao.execute(
+                "UPDATE obras SET status = ?, excluida_em = '', "
+                "excluida_por = '', status_anterior = '' WHERE id = ?",
+                (status, obra_id))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico(
+            "Restaurar obra",
+            f'Obra "{obra["nome"]}" restaurada da lixeira (status {status}).')
+        return redirect(url_for("obra_detalhe", obra_id=obra_id, aviso="restaurada"))
+    return render_template("obra_restaurar.html", obra=obra, **contexto())
 
 
 @app.route("/orcamento/<int:orcamento_id>/virar-obra", methods=["GET", "POST"])
@@ -2760,7 +2864,8 @@ def ordem_compra_confirmar():
     if tipo_oc == "material":
         especificacao_oc = ""
     if (not fornecedor or erro_itens or tipo_oc not in TIPOS_COMPRA
-            or (tipo_oc == "outros" and especificacao_oc not in ESPECIFICACOES_OUTROS)):
+            or (tipo_oc == "outros" and especificacao_oc not in ESPECIFICACOES_OUTROS)
+            or (obra_nome and not obra_ativa_por_nome(obra_nome))):
         return redirect(url_for("ordem_compra"))
     valor_oc = round(sum(i["valor"] for i in itens), 2)
     material_oc = ", ".join(i["material"] for i in itens)
@@ -3070,7 +3175,7 @@ def retirada():
         conexao = conectar()
         try:
             material = conexao.execute("SELECT * FROM materiais WHERE material = ?", (material_nome,)).fetchone()
-            obra = conexao.execute("SELECT * FROM obras WHERE nome = ?", (obra_nome,)).fetchone()
+            obra = conexao.execute("SELECT * FROM obras WHERE nome = ? AND COALESCE(excluida_em, '') = ''", (obra_nome,)).fetchone()
             if quantidade <= 0:
                 erro = "Quantidade tem que ser maior que zero."
             elif not material or not obra:
@@ -3108,7 +3213,7 @@ def retirada_confirmar():
     conexao = conectar()
     try:
         material = conexao.execute("SELECT * FROM materiais WHERE material = ?", (material_nome,)).fetchone()
-        obra = conexao.execute("SELECT * FROM obras WHERE nome = ?", (obra_nome,)).fetchone()
+        obra = conexao.execute("SELECT * FROM obras WHERE nome = ? AND COALESCE(excluida_em, '') = ''", (obra_nome,)).fetchone()
         if quantidade <= 0 or not material or not obra or quantidade > material["quantidade"]:
             return redirect(url_for("retirada"))
         valor_total = quantidade * material["custo_medio"]
@@ -3180,6 +3285,8 @@ def nota_fiscal():
             erro = "A aliquota de ISS tem que estar entre 0 e 100%."
         elif not request.form.get("tomador_nome") or not request.form.get("descricao_servico"):
             erro = "Preencha o tomador e a descricao do servico."
+        elif not obra_ativa_por_nome((request.form.get("obra") or "").strip()):
+            erro = "Escolha uma obra valida (obra excluida nao recebe nota)."
         else:
             valor_iss = round(valor_bruto * aliquota / 100, 2)
             valor_liquido = round(valor_bruto - valor_iss, 2)

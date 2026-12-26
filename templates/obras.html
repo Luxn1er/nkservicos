@@ -34,7 +34,8 @@
       {% endfor %}
     </nav>
     <main class="conteudo">
-      <h1>{% if mostrar == "pausadas" %}Obras pausadas{% elif mostrar == "concluidas" %}Obras concluídas{% elif mostrar == "todas" %}Todas as obras{% else %}Obras em andamento{% endif %}</h1>
+      <h1>{% if mostrar == "pausadas" %}Obras pausadas{% elif mostrar == "concluidas" %}Obras concluídas{% elif mostrar == "excluidas" %}Obras excluídas{% elif mostrar == "todas" %}Todas as obras{% else %}Obras em andamento{% endif %}</h1>
+      {% if aviso == "excluida" %}<p style="background: #fff8e1; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra excluída. Pra reverter, clique em Restaurar obra.</p>{% endif %}
       {% if estoque_baixo %}
       <div class="alerta-estoque" role="alert">
         <div>
@@ -55,15 +56,24 @@
           <a class="aba-status{% if mostrar == 'pausadas' %} ativa{% endif %}" href="/obras?mostrar=pausadas">Pausadas ({{ contagens.pausadas }})</a>
           <a class="aba-status{% if mostrar == 'concluidas' %} ativa{% endif %}" href="/obras?mostrar=concluidas">Concluídas ({{ contagens.concluidas }})</a>
           <a class="aba-status{% if mostrar == 'todas' %} ativa{% endif %}" href="/obras?mostrar=todas">Todas ({{ contagens.todas }})</a>
+          <a class="aba-status{% if mostrar == 'excluidas' %} ativa{% endif %}" href="/obras?mostrar=excluidas">Excluídas ({{ contagens.excluidas }})</a>
         </span>
         <a class="link-suave" href="/clientes">Clientes</a>
         <a class="link-suave" href="/exportar-excel">Baixar Excel geral</a>
         <a class="btn-acao" href="/obras/nova">+ Nova obra</a>
       </div>
       <div class="painel">
+        {% if mostrar == "excluidas" %}
+        <table>
+          <tr><th>Obra</th><th>Cliente</th><th>Valor da obra</th><th>Era</th><th>Excluída</th><th></th></tr>
+          {% for o in lista_obras %}
+          <tr><td><a href="/obras/{{ o.id }}">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td>{{ o.status_anterior or o.status }}</td><td>{{ o.excluida_em }}{% if o.excluida_por %}<br>por {{ o.excluida_por }}{% endif %}</td><td><a href="/obras/{{ o.id }}/restaurar" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Restaurar obra</a></td></tr>
+          {% endfor %}
+        </table>
+        {% else %}
         <table>
           <tr><th>Obra</th><th>Cliente</th><th>Valor da obra</th><th>Gasto total</th><th>Saldo</th><th>Status</th></tr>
-          {% for o in obras %}
+          {% for o in lista_obras %}
           <tr><td><a href="/obras/{{ o.id }}">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td><span class="dinheiro">R$ {{ o.financeiro.gasto_total|brl }}</span></td><td><span class="dinheiro">R$ {{ o.financeiro.saldo|brl }}</span></td><td><span class="selo-status {% if o.status == 'Pausada' %}pausada{% elif o.status == 'Concluída' %}concluida{% else %}andamento{% endif %}">{{ o.status }}</span>
           <form method="post" action="/obras/{{ o.id }}/status" class="form-status-obra">
             <input type="hidden" name="voltar" value="lista"><input type="hidden" name="mostrar" value="{{ mostrar }}">
@@ -73,9 +83,10 @@
           </form></td></tr>
           {% endfor %}
         </table>
+        {% endif %}
       </div>
-      {% if not obras %}
-      <p style="margin-top: 15px;">Nenhuma obra neste filtro. Cadastre um cliente e depois uma obra para começar.</p>
+      {% if not lista_obras %}
+      <p style="margin-top: 15px;">{% if mostrar == "excluidas" %}Nenhuma obra excluída.{% else %}Nenhuma obra neste filtro. Cadastre um cliente e depois uma obra para começar.{% endif %}</p>
       {% endif %}
       <p class="nota-rodape">Gasto total = gasto base + NFS-e · Saldo = valor − gasto.</p>
     </main>
