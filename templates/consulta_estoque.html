@@ -55,7 +55,7 @@
       <div class="painel" style="margin-bottom: 20px;">
         <h2>Dar entrada no estoque</h2>
         {% if not materiais %}
-        <p>Nenhum material no estoque ainda. Um material novo entra no estoque ao receber uma <a class="link-suave" href="/ordem-compra">ordem de compra</a> de material aprovada pelo Financeiro.</p>
+        <p>Nenhum material no estoque ainda. Um material novo entra no estoque ao receber uma <a class="link-suave" href="/ordem-compra">ordem de compra</a> de material aprovada.</p>
         {% else %}
         <form method="post" action="/materiais/entrada" class="filtro" style="flex-wrap: wrap;">
           <select name="material_id" required>

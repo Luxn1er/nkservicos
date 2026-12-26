@@ -35,7 +35,7 @@
     </nav>
     <main class="conteudo">
       <h1>{{ obra.nome }}</h1>
-      {% if criada %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra criada. Os materiais do estoque já foram retirados para ela e o pedido de compra, se criado, está Pendente aguardando o Financeiro.</p>{% endif %}
+      {% if criada %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra criada. Os materiais do estoque já foram retirados para ela e o pedido de compra, se criado, está Pendente aguardando aprovação.</p>{% endif %}
       {% if obra.excluida_em %}<p style="background: #fde8e8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra <b>excluída</b> em {{ obra.excluida_em }}{% if obra.excluida_por %} por {{ obra.excluida_por }}{% endif %}. Nada foi apagado. <a href="/obras/{{ obra.id }}/restaurar"><b>Restaurar obra</b></a></p>{% endif %}
       {% if aviso == "restaurada" %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Obra restaurada, de volta como {{ obra.status }}.</p>{% endif %}
       <p class="subtitulo">Cliente: {{ obra.cliente }} · <span class="selo-status {% if obra.status == 'Pausada' %}pausada{% elif obra.status == 'Concluída' %}concluida{% else %}andamento{% endif %}">{{ obra.status }}</span> · <a href="/obras">Voltar</a></p>
