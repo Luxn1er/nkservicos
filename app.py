@@ -227,8 +227,13 @@ def listar_backups():
 
 
 def _aplicar_retencao_backup():
-    """Mantem so os MAX_BACKUPS backups mais recentes."""
-    for nome in _arquivos_backup()[MAX_BACKUPS:]:
+    """Mantem so os MAX_BACKUPS backups mais recentes.
+
+    O backup feito antes de zerar os dados de teste em 26/12/2026 nao
+    entra na rotacao: ele e a copia de recuperacao daquela limpeza."""
+    nomes = [nome for nome in _arquivos_backup()
+             if "antes-zerar" not in nome]
+    for nome in nomes[MAX_BACKUPS:]:
         try:
             os.remove(os.path.join(PASTA_BACKUPS, nome))
             print(f"[NK] Backup antigo apagado (retencao de {MAX_BACKUPS}): {nome}",
@@ -394,6 +399,156 @@ def conectar():
     conexao = sqlite3.connect(BANCO)
     conexao.row_factory = sqlite3.Row
     return conexao
+
+
+# ZERAR DADOS DE TESTE (pedido confirmado do lunier em 26/12/2026).
+# Limpeza unica dos dados operacionais de teste, mantendo usuarios e
+# senhas. Roda no maximo uma vez: a marca em sistema_meta e gravada na
+# mesma transacao que apaga os dados, entao deploy/reinicio seguinte
+# nao apaga nada de novo. Antes de apagar, faz backup consistente do
+# banco e copia os anexos (comprovantes e fotos de cautela) para a
+# pasta de backups; se o backup falhar, levanta o erro e NAO apaga.
+CHAVE_ZERAR_TESTE_2026_12_26 = "dados_teste_zerados_2026_12_26"
+NOME_BACKUP_ZERAR_TESTE = "backup-antes-zerar-teste-2026-12-26.db"
+PASTA_ANEXOS_ZERAR_TESTE = os.path.join(
+    PASTA_BACKUPS, "antes-zerar-teste-2026-12-26-anexos")
+TABELAS_OPERACIONAIS = (
+    "ferramenta_obra", "ferramentas",
+    "orcamento_itens", "orcamentos", "servicos_lpu",
+    "ordem_compra_itens", "ordens_compra", "retiradas",
+    "notas", "notas_fiscais", "materiais", "obras", "clientes",
+    "historico",
+)
+
+
+def _backup_antes_zerar_teste(conexao):
+    """Backup do banco + copia dos anexos antes da limpeza unica.
+
+    Devolve o nome do arquivo de backup. Qualquer falha levanta
+    excecao para a limpeza nao acontecer sem copia de recuperacao."""
+    os.makedirs(PASTA_BACKUPS, exist_ok=True)
+    destino = os.path.join(PASTA_BACKUPS, NOME_BACKUP_ZERAR_TESTE)
+    if os.path.exists(destino):
+        # Tentativa anterior ja fez backup mas nao concluiu a limpeza:
+        # nao sobrescreve a copia antiga, cria outra com horario.
+        carimbo = datetime.now().strftime("%H%M%S")
+        destino = os.path.join(
+            PASTA_BACKUPS,
+            f"backup-antes-zerar-teste-2026-12-26-{carimbo}.db")
+    temporario = f"{destino}.tmp-{os.getpid()}-{secrets.token_hex(4)}"
+    try:
+        copia = sqlite3.connect(temporario)
+        try:
+            conexao.backup(copia)
+        finally:
+            copia.close()
+        # Confere que a copia abre, esta integra e tem os usuarios.
+        conferencia = sqlite3.connect(f"file:{temporario}?mode=ro", uri=True)
+        try:
+            integridade = conferencia.execute(
+                "PRAGMA integrity_check").fetchone()[0]
+            usuarios_copia = conferencia.execute(
+                "SELECT COUNT(*) FROM usuarios").fetchone()[0]
+        finally:
+            conferencia.close()
+        usuarios_atual = conexao.execute(
+            "SELECT COUNT(*) FROM usuarios").fetchone()[0]
+        if integridade != "ok" or usuarios_copia != usuarios_atual:
+            raise RuntimeError(
+                "backup antes de zerar nao conferiu "
+                f"(integridade={integridade}, usuarios={usuarios_copia})")
+        os.replace(temporario, destino)
+    except Exception:
+        try:
+            os.remove(temporario)
+        except OSError:
+            pass
+        raise
+    # Copia dos anexos (comprovantes e fotos de cautela) ao lado do
+    # backup do banco, para a recuperacao ser completa.
+    for pasta_origem, nome_pasta in (
+            (PASTA_COMPROVANTES, "comprovantes"),
+            (PASTA_CAUTELAS, "cautelas")):
+        if not os.path.isdir(pasta_origem):
+            continue
+        pasta_destino = os.path.join(PASTA_ANEXOS_ZERAR_TESTE, nome_pasta)
+        os.makedirs(pasta_destino, exist_ok=True)
+        for nome in os.listdir(pasta_origem):
+            origem = os.path.join(pasta_origem, nome)
+            if os.path.isfile(origem):
+                shutil.copy2(origem, os.path.join(pasta_destino, nome))
+    print(f"[NK] Backup antes de zerar dados de teste: {destino}",
+          flush=True)
+    return os.path.basename(destino)
+
+
+def _zerar_dados_teste_2026_12_26(conexao):
+    """Apaga os dados operacionais de teste uma unica vez.
+
+    Mantem usuarios (com senhas) e sistema_meta. Historico antigo sai
+    e entra uma linha registrando a limpeza. Se a marca ja existe,
+    nao faz nada: dado criado depois nunca e apagado por aqui."""
+    ja_zerou = conexao.execute(
+        "SELECT valor FROM sistema_meta WHERE chave = ?",
+        (CHAVE_ZERAR_TESTE_2026_12_26,)).fetchone()
+    if ja_zerou:
+        return False
+    conexao.commit()
+    nome_backup = _backup_antes_zerar_teste(conexao)
+    contagens = {
+        tabela: conexao.execute(
+            f"SELECT COUNT(*) FROM {tabela}").fetchone()[0]
+        for tabela in TABELAS_OPERACIONAIS
+    }
+    agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        conexao.execute("BEGIN IMMEDIATE")
+        # Recheca a marca dentro da transacao (outro processo pode ter
+        # rodado a limpeza enquanto o backup era feito).
+        if conexao.execute(
+                "SELECT valor FROM sistema_meta WHERE chave = ?",
+                (CHAVE_ZERAR_TESTE_2026_12_26,)).fetchone():
+            conexao.rollback()
+            return False
+        for tabela in TABELAS_OPERACIONAIS:
+            conexao.execute(f"DELETE FROM {tabela}")
+        # Numeracao recomeca do 1 nas tabelas zeradas.
+        if conexao.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name = 'sqlite_sequence'").fetchone():
+            conexao.executemany(
+                "DELETE FROM sqlite_sequence WHERE name = ?",
+                [(tabela,) for tabela in TABELAS_OPERACIONAIS])
+        conexao.execute(
+            "INSERT INTO historico (data_hora, usuario_nome, acao, detalhes) "
+            "VALUES (?, ?, ?, ?)",
+            (agora, "Sistema", "Dados de teste zerados",
+             "Dados de teste zerados a pedido do lunier, usuários mantidos. "
+             f"Backup antes da limpeza: {nome_backup}."))
+        conexao.execute(
+            "INSERT INTO sistema_meta (chave, valor) VALUES (?, ?)",
+            (CHAVE_ZERAR_TESTE_2026_12_26, f"{agora}|{nome_backup}"))
+        conexao.commit()
+    except Exception:
+        conexao.rollback()
+        raise
+    # Banco zerado: agora apaga os arquivos de comprovante/cautela
+    # (as copias ficaram na pasta de anexos do backup). Falha aqui nao
+    # desfaz a limpeza; so deixa arquivo orfao, registrado no log.
+    for pasta in (PASTA_COMPROVANTES, PASTA_CAUTELAS):
+        if not os.path.isdir(pasta):
+            continue
+        for nome in os.listdir(pasta):
+            caminho = os.path.join(pasta, nome)
+            if os.path.isfile(caminho):
+                try:
+                    os.remove(caminho)
+                except OSError as erro:
+                    print(f"[NK] Nao consegui apagar anexo {caminho}: {erro}",
+                          flush=True)
+    print("[NK] Dados de teste zerados (limpeza unica de 26/12/2026), "
+          f"usuarios mantidos. Apagados: {contagens}", flush=True)
+    return True
 
 
 def criar_banco():
@@ -638,6 +793,9 @@ def criar_banco():
             )
             print("[NK] Dados fake antigos zerados (limpeza unica); "
                   "sistema pronto para dados reais.", flush=True)
+        # Limpeza unica dos dados de teste pedida em 26/12/2026, com
+        # backup antes e usuarios mantidos (ver funcao acima).
+        _zerar_dados_teste_2026_12_26(conexao)
         if conexao.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
             # Banco vazio (primeira instalacao ou reset): cria o admin sem
             # senha fixa no codigo. A senha inicial vem de
@@ -1634,7 +1792,7 @@ def obra_nova():
                 if retiradas_validas:
                     detalhe += f' {len(retiradas_validas)} material(is) retirado(s) do estoque para a obra.'
                 if numero_oc:
-                    detalhe += f' Pedido de compra nº {numero_oc} criado (Pendente, aguardando o Financeiro).'
+                    detalhe += f' Pedido de compra nº {numero_oc} criado (Pendente, aguardando aprovação).'
                 registrar_historico("Criar obra", detalhe)
             finally:
                 conexao.close()
@@ -2605,12 +2763,13 @@ def orcamento_virar_obra(orcamento_id):
 
 
 @app.route("/ordem-compra/<int:numero>/aprovar", methods=["POST"])
-@admin_obrigatorio
+@login_obrigatorio
 def ordem_aprovar(numero):
-    """Aprovacao do Financeiro (so o admin): uma ordem Pendente vira
-    Aprovada. So uma ordem aprovada pode ser recebida; sem aprovacao,
-    ela fica Pendente. Aprovar uma ordem ja aprovada ou recebida e
-    bloqueado."""
+    """Aprovacao da ordem: qualquer usuario logado pode aprovar
+    (pedido do lunier em 26/12/2026), e o Historico registra quem
+    aprovou. Uma ordem Pendente vira Aprovada. So uma ordem aprovada
+    pode ser recebida; sem aprovacao, ela fica Pendente. Aprovar uma
+    ordem ja aprovada ou recebida e bloqueado."""
     conexao = conectar()
     try:
         ordem = conexao.execute(
@@ -2625,7 +2784,7 @@ def ordem_aprovar(numero):
         conexao.commit()
         registrar_historico(
             "Aprovar ordem de compra",
-            f'Ordem nº {numero} aprovada pelo Financeiro — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} (R$ {ordem["valor"]:.2f}, tipo {ordem["tipo_exibir"]}).')
+            f'Ordem nº {numero} aprovada por {session.get("nome") or session.get("usuario") or "usuário"} — {ordem["material"]} ({ordem["quantidade"]}) de {ordem["fornecedor"]} (R$ {ordem["valor"]:.2f}, tipo {ordem["tipo_exibir"]}).')
     finally:
         conexao.close()
     return redirect(url_for("ordem_compra", aviso="aprovada"))
@@ -2657,7 +2816,7 @@ def ordem_receber(numero):
             return redirect(url_for("ordem_compra", aviso="ja_recebida"))
         ordem = normalizar_ordem(ordem)
         if ordem["status"] == "Pendente":
-            # So uma ordem aprovada pelo Financeiro pode ser recebida.
+            # So uma ordem aprovada pode ser recebida.
             return redirect(url_for("ordem_compra", aviso="nao_aprovada"))
         caminho_comprovante = _caminho_comprovante(ordem.get("comprovante_arquivo"))
         if not caminho_comprovante or not os.path.isfile(caminho_comprovante):
