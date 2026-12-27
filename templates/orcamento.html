@@ -78,11 +78,11 @@
       <div class="painel">
         <h2>Orçamentos</h2>
         <table>
-          <tr><th>Nº</th><th>Título</th><th>Cliente</th><th>Data</th><th>Status</th><th>Total (serviços)</th></tr>
+          <tr><th>Nº</th><th>Título</th><th>Cliente</th><th>Data</th><th>Status</th><th>Total (serviços)</th><th>PDF</th></tr>
           {% for o in orcamentos %}
-          <tr><td>{{ o.id }}</td><td><a href="/orcamento/{{ o.id }}">{{ o.titulo }}</a></td><td>{{ o.cliente_nome or "—" }}</td><td>{{ o.criado_em }}</td><td>{{ o.status }}</td><td><span class="dinheiro">R$ {{ o.resumo.total|brl }}</span></td></tr>
+          <tr><td>{{ o.id }}</td><td><a href="/orcamento/{{ o.id }}">{{ o.titulo }}</a></td><td>{{ o.cliente_nome or "—" }}</td><td>{{ o.criado_em }}</td><td>{{ o.status }}</td><td><span class="dinheiro">R$ {{ o.resumo.total|brl }}</span></td><td><a href="/orcamento/{{ o.id }}/pdf" class="btn-secundario">PDF</a></td></tr>
           {% else %}
-          <tr><td colspan="6">Nenhum orçamento ainda. Crie o primeiro no formulário acima.</td></tr>
+          <tr><td colspan="7">Nenhum orçamento ainda. Crie o primeiro no formulário acima.</td></tr>
           {% endfor %}
         </table>
       </div>

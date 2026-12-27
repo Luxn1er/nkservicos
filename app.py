@@ -28,6 +28,8 @@ import sqlite3
 import tempfile
 import threading
 import time
+import unicodedata
+from xml.sax.saxutils import escape as xml_escape
 from datetime import date, datetime
 
 from flask import Flask, render_template, request, redirect, url_for, session, send_file
@@ -1078,6 +1080,191 @@ def buscar_orcamento(orcamento_id):
         conexao.close()
 
 
+
+def _fmt_qtd(valor):
+    """Quantidade sem zeros inuteis: 2.0 -> '2', 2.5 -> '2,5'."""
+    try:
+        numero = float(valor)
+    except (TypeError, ValueError):
+        return str(valor or "")
+    texto = f"{numero:,.3f}".rstrip("0").rstrip(".")
+    return texto.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _fmt_data_br(valor):
+    texto = str(valor or "").strip()
+    for formato in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(texto, formato).strftime("%d/%m/%Y")
+        except ValueError:
+            pass
+    return texto
+
+
+def _slug_arquivo(texto):
+    normalizado = unicodedata.normalize("NFKD", str(texto or ""))
+    sem_acento = "".join(c for c in normalizado if not unicodedata.combining(c))
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", sem_acento).strip("-").lower()
+    return slug[:60].strip("-")
+
+
+def gerar_pdf_orcamento(orcamento):
+    """Folha A4 do orcamento em PDF, tabela no padrao da planilha LPU:
+    Descricao | Projeto | Und | Qtd | Valor unitario | Total, linhas
+    alternadas branco/azul claro e total em destaque."""
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (HRFlowable, Image, Paragraph, SimpleDocTemplate,
+                                    Spacer, Table, TableStyle)
+
+    verde = colors.HexColor("#1e7a3c")
+    verde_escuro = colors.HexColor("#14532d")
+    azul_linha = colors.HexColor("#d9edf7")
+    cinza = colors.HexColor("#475569")
+    borda = colors.HexColor("#b6c9bd")
+
+    buffer = io.BytesIO()
+    documento = SimpleDocTemplate(
+        buffer, pagesize=A4,
+        leftMargin=16 * mm, rightMargin=16 * mm,
+        topMargin=14 * mm, bottomMargin=16 * mm,
+        title=f"Orcamento nº {orcamento['id']} - NK Servicos",
+        author="NK Servicos",
+    )
+    largura = documento.width
+
+    estilo_empresa = ParagraphStyle("empresa", fontName="Helvetica-Bold",
+                                    fontSize=15, leading=18, textColor=verde_escuro)
+    estilo_sub = ParagraphStyle("sub", fontName="Helvetica", fontSize=9.5,
+                                leading=13, textColor=cinza)
+    estilo_titulo = ParagraphStyle("titulo", fontName="Helvetica-Bold",
+                                   fontSize=17, leading=21, textColor=verde_escuro)
+    estilo_info = ParagraphStyle("info", fontName="Helvetica", fontSize=10.5,
+                                 leading=15, textColor=colors.HexColor("#1f2937"))
+    estilo_cab = ParagraphStyle("cab", fontName="Helvetica-Bold", fontSize=9.5,
+                                leading=12, textColor=colors.white, alignment=TA_CENTER)
+    estilo_cel = ParagraphStyle("cel", fontName="Helvetica", fontSize=9.5,
+                                leading=12.5, textColor=colors.HexColor("#1f2937"))
+    estilo_cel_centro = ParagraphStyle("celc", parent=estilo_cel, alignment=TA_CENTER)
+    estilo_cel_dir = ParagraphStyle("celd", parent=estilo_cel, alignment=TA_RIGHT)
+    estilo_total_rotulo = ParagraphStyle("totr", fontName="Helvetica-Bold", fontSize=11,
+                                        leading=14, textColor=colors.white, alignment=TA_RIGHT)
+    estilo_total = ParagraphStyle("tot", fontName="Helvetica-Bold", fontSize=12,
+                                  leading=14, textColor=colors.white, alignment=TA_RIGHT)
+    estilo_rodape = ParagraphStyle("rodape", fontName="Helvetica", fontSize=9,
+                                   leading=12, textColor=cinza, alignment=TA_CENTER)
+
+    elementos = []
+    logo = os.path.join(PASTA, "static", "img", "logo.jpg")
+    cabecalho = [[
+        Image(logo, width=24 * mm, height=24 * mm, kind="proportional") if os.path.exists(logo) else "",
+        [Paragraph("NK Serviços — Engenharia e Telecomunicações", estilo_empresa),
+         Paragraph("Orçamento de serviços", estilo_sub)],
+    ]]
+    tabela_topo = Table(cabecalho, colWidths=[28 * mm, largura - 28 * mm])
+    tabela_topo.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    elementos.append(tabela_topo)
+    elementos.append(HRFlowable(width="100%", thickness=1.4, color=verde))
+    elementos.append(Spacer(1, 6 * mm))
+    elementos.append(Paragraph(f"Orçamento nº {orcamento['id']}", estilo_titulo))
+    elementos.append(Spacer(1, 3 * mm))
+
+    infos = []
+    if orcamento.get("cliente_nome"):
+        infos.append(f"<b>Cliente:</b> {xml_escape(str(orcamento['cliente_nome']))}")
+    if orcamento.get("titulo"):
+        infos.append(f"<b>Título:</b> {xml_escape(str(orcamento['titulo']))}")
+    if orcamento.get("criado_em"):
+        infos.append(f"<b>Data:</b> {xml_escape(_fmt_data_br(orcamento['criado_em']))}")
+    if orcamento.get("status"):
+        infos.append(f"<b>Status:</b> {xml_escape(str(orcamento['status']))}")
+    for info in infos:
+        elementos.append(Paragraph(info, estilo_info))
+    elementos.append(Spacer(1, 5 * mm))
+
+    linhas = [[
+        Paragraph("Descrição", estilo_cab),
+        Paragraph("Projeto", estilo_cab),
+        Paragraph("Und", estilo_cab),
+        Paragraph("Qtd", estilo_cab),
+        Paragraph("Valor unitário", estilo_cab),
+        Paragraph("Total do item", estilo_cab),
+    ]]
+    for item in orcamento["itens"]:
+        projeto = item.get("projeto") or ("Material" if item.get("tipo") != "servico" else "—")
+        linhas.append([
+            Paragraph(xml_escape(str(item.get("nome") or "")), estilo_cel),
+            Paragraph(xml_escape(str(projeto)), estilo_cel_centro),
+            Paragraph(xml_escape(str(item.get("unidade") or "")), estilo_cel_centro),
+            Paragraph(_fmt_qtd(item.get("quantidade_necessaria")), estilo_cel_centro),
+            Paragraph(f"R$ {formatar_brl(item.get('valor_unitario'))}", estilo_cel_dir),
+            Paragraph(f"R$ {formatar_brl(item.get('valor_total'))}", estilo_cel_dir),
+        ])
+    linhas.append([
+        "", "", "",
+        Paragraph("Valor total do orçamento", estilo_total_rotulo), "",
+
+        Paragraph(f"R$&nbsp;{formatar_brl(orcamento['resumo']['total'])}", estilo_total),
+    ])
+
+    colunas = [largura * 0.34, largura * 0.16, largura * 0.08,
+               largura * 0.09, largura * 0.15, largura * 0.18]
+    tabela = Table(linhas, colWidths=colunas, repeatRows=1)
+    estilo_tabela = [
+        ("BACKGROUND", (0, 0), (-1, 0), verde),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -2), 0.5, borda),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("BACKGROUND", (0, -1), (-1, -1), verde_escuro),
+        ("SPAN", (0, -1), (2, -1)),
+        ("SPAN", (3, -1), (4, -1)),
+        ("TOPPADDING", (0, -1), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), 8),
+    ]
+    # Linhas alternadas branco / azul claro, igual a foto da LPU.
+    for indice in range(1, len(linhas) - 1):
+        if indice % 2 == 0:
+            estilo_tabela.append(("BACKGROUND", (0, indice), (-1, indice), azul_linha))
+    tabela.setStyle(TableStyle(estilo_tabela))
+    elementos.append(tabela)
+
+    if orcamento.get("observacao"):
+        elementos.append(Spacer(1, 5 * mm))
+        elementos.append(Paragraph(
+            f"<b>Observação:</b> {xml_escape(str(orcamento['observacao']))}", estilo_info))
+
+    elementos.append(Spacer(1, 16 * mm))
+    assinatura = Table([["", ""]], colWidths=[largura * 0.45, largura * 0.45],
+                       spaceBefore=0, spaceAfter=0)
+    assinatura.setStyle(TableStyle([
+        ("LINEABOVE", (0, 0), (0, 0), 0.8, cinza),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    elementos.append(assinatura)
+    elementos.append(Paragraph("NK Serviços — Engenharia e Telecomunicações", estilo_sub))
+    elementos.append(Spacer(1, 10 * mm))
+    elementos.append(HRFlowable(width="100%", thickness=0.6, color=borda))
+    elementos.append(Spacer(1, 2 * mm))
+    elementos.append(Paragraph("NK Serviços — Engenharia e Telecomunicações", estilo_rodape))
+
+    documento.build(elementos)
+    buffer.seek(0)
+    return buffer
+
+
 def listar_retiradas():
     conexao = conectar()
     try:
@@ -1864,6 +2051,27 @@ def orcamento_detalhe(orcamento_id):
         return redirect(url_for("orcamento", aviso="nao_encontrado"))
     return render_template("orcamento_detalhe.html", orcamento=dados,
                            aviso=request.args.get("aviso"), **contexto())
+
+
+
+@app.route("/orcamento/<int:orcamento_id>/pdf")
+@login_obrigatorio
+def orcamento_pdf(orcamento_id):
+    dados = buscar_orcamento(orcamento_id)
+    if not dados:
+        return redirect(url_for("orcamento", aviso="nao_encontrado"))
+    if not dados["itens"]:
+        return redirect(url_for("orcamento_detalhe", orcamento_id=orcamento_id,
+                                aviso="sem_itens"))
+    pdf = gerar_pdf_orcamento(dados)
+    cliente_slug = _slug_arquivo(dados.get("cliente_nome"))
+    nome_arquivo = f"orcamento-{orcamento_id}" + (f"-{cliente_slug}" if cliente_slug else "") + ".pdf"
+    registrar_historico(
+        "Gerar PDF orcamento",
+        f'PDF do orcamento nº {orcamento_id} "{dados["titulo"]}" gerado '
+        f'(total R$ {dados["resumo"]["total"]:.2f}).')
+    return send_file(pdf, mimetype="application/pdf",
+                     as_attachment=True, download_name=nome_arquivo)
 
 
 @app.route("/orcamento/<int:orcamento_id>/status/<status>", methods=["GET", "POST"])
