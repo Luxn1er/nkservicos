@@ -548,6 +548,29 @@ def criar_banco():
                 cautela_baixa_foto_arquivo TEXT NOT NULL DEFAULT '',
                 cautela_baixa_foto_nome TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS ordens_servico (
+                numero INTEGER PRIMARY KEY,
+                obra_id INTEGER NOT NULL,
+                orcamento_id INTEGER,
+                cliente TEXT NOT NULL DEFAULT '',
+                obra_nome TEXT NOT NULL DEFAULT '',
+                titulo TEXT NOT NULL DEFAULT '',
+                descricao TEXT NOT NULL DEFAULT '',
+                valor_total REAL NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'Aberta',
+                criado_por TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS ordem_servico_itens (
+                id INTEGER PRIMARY KEY,
+                os_numero INTEGER NOT NULL,
+                descricao TEXT NOT NULL,
+                projeto TEXT NOT NULL DEFAULT '',
+                unidade TEXT NOT NULL DEFAULT 'und',
+                quantidade REAL NOT NULL DEFAULT 1,
+                valor_unitario REAL NOT NULL DEFAULT 0,
+                valor_total REAL NOT NULL DEFAULT 0
+            );
             CREATE TABLE IF NOT EXISTS sistema_meta (
                 chave TEXT PRIMARY KEY,
                 valor TEXT NOT NULL
@@ -1265,6 +1288,239 @@ def gerar_pdf_orcamento(orcamento):
     return buffer
 
 
+STATUS_OS = ("Aberta", "Em execução", "Concluída", "Cancelada")
+
+
+def _completar_os(conexao, linha):
+    ordem = dict(linha)
+    itens = [dict(l) for l in conexao.execute(
+        "SELECT * FROM ordem_servico_itens WHERE os_numero = ? ORDER BY id",
+        (ordem["numero"],))]
+    for item in itens:
+        item["valor_total"] = round(
+            float(item["quantidade"]) * float(item["valor_unitario"]), 2)
+    ordem["itens"] = itens
+    ordem["total_itens"] = round(sum(i["valor_total"] for i in itens), 2)
+    return ordem
+
+
+def listar_ordens_servico(busca="", status=""):
+    conexao = conectar()
+    try:
+        ordens = [_completar_os(conexao, l) for l in conexao.execute(
+            "SELECT * FROM ordens_servico ORDER BY numero DESC")]
+    finally:
+        conexao.close()
+    busca = (busca or "").strip().lower()
+    if busca:
+        ordens = [o for o in ordens if busca in " ".join(str(o.get(c) or "")
+                  for c in ("numero", "cliente", "obra_nome", "titulo")).lower()]
+    if status in STATUS_OS:
+        ordens = [o for o in ordens if o["status"] == status]
+    return ordens
+
+
+def buscar_ordem_servico(numero):
+    conexao = conectar()
+    try:
+        linha = conexao.execute(
+            "SELECT * FROM ordens_servico WHERE numero = ?", (numero,)).fetchone()
+        return _completar_os(conexao, linha) if linha else None
+    finally:
+        conexao.close()
+
+
+def ordens_servico_da_obra(obra_id):
+    conexao = conectar()
+    try:
+        return [_completar_os(conexao, l) for l in conexao.execute(
+            "SELECT * FROM ordens_servico WHERE obra_id = ? ORDER BY numero DESC",
+            (obra_id,))]
+    finally:
+        conexao.close()
+
+
+def os_ativa_da_obra(obra_id):
+    """O.S. nao cancelada mais recente da obra, se houver."""
+    for ordem in ordens_servico_da_obra(obra_id):
+        if ordem["status"] != "Cancelada":
+            return ordem
+    return None
+
+
+def orcamento_da_obra(obra_id):
+    conexao = conectar()
+    try:
+        linha = conexao.execute(
+            "SELECT id FROM orcamentos WHERE obra_id = ? ORDER BY id DESC",
+            (obra_id,)).fetchone()
+    finally:
+        conexao.close()
+    return buscar_orcamento(linha["id"]) if linha else None
+
+
+def gerar_pdf_ordem_servico(ordem):
+    """Folha A4 da O.S., mesmo padrao do PDF do orcamento/LPU."""
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_RIGHT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (HRFlowable, Image, Paragraph,
+                                    SimpleDocTemplate, Spacer, Table, TableStyle)
+
+    verde = colors.HexColor("#1e7a3c")
+    verde_escuro = colors.HexColor("#14532d")
+    azul_linha = colors.HexColor("#d9edf7")
+    cinza = colors.HexColor("#475569")
+    borda = colors.HexColor("#b6c9bd")
+    texto = colors.HexColor("#1f2937")
+
+    buffer = io.BytesIO()
+    documento = SimpleDocTemplate(
+        buffer, pagesize=A4,
+        leftMargin=16 * mm, rightMargin=16 * mm,
+        topMargin=14 * mm, bottomMargin=16 * mm,
+        title=f"Ordem de Servico nº {ordem['numero']} - NK Servicos",
+        author="NK Servicos",
+    )
+    largura = documento.width
+    estilo_empresa = ParagraphStyle("empresa", fontName="Helvetica-Bold",
+                                    fontSize=15, leading=18, textColor=verde_escuro)
+    estilo_sub = ParagraphStyle("sub", fontName="Helvetica", fontSize=9.5,
+                                leading=13, textColor=cinza)
+    estilo_titulo = ParagraphStyle("titulo", fontName="Helvetica-Bold",
+                                   fontSize=17, leading=21, textColor=verde_escuro)
+    estilo_info = ParagraphStyle("info", fontName="Helvetica", fontSize=10.5,
+                                 leading=15, textColor=texto)
+    estilo_cab = ParagraphStyle("cab", fontName="Helvetica-Bold", fontSize=9.5,
+                                leading=12, textColor=colors.white, alignment=TA_CENTER)
+    estilo_cel = ParagraphStyle("cel", fontName="Helvetica", fontSize=9.5,
+                                leading=12.5, textColor=texto)
+    estilo_cel_centro = ParagraphStyle("celc", parent=estilo_cel, alignment=TA_CENTER)
+    estilo_cel_dir = ParagraphStyle("celd", parent=estilo_cel, alignment=TA_RIGHT)
+    estilo_total_rotulo = ParagraphStyle("totr", fontName="Helvetica-Bold", fontSize=11,
+                                         leading=14, textColor=colors.white, alignment=TA_RIGHT)
+    estilo_total = ParagraphStyle("tot", fontName="Helvetica-Bold", fontSize=12,
+                                  leading=14, textColor=colors.white, alignment=TA_RIGHT)
+    estilo_rodape = ParagraphStyle("rodape", fontName="Helvetica", fontSize=9,
+                                   leading=12, textColor=cinza, alignment=TA_CENTER)
+    estilo_assinatura = ParagraphStyle("assinatura", fontName="Helvetica", fontSize=9.5,
+                                       leading=13, textColor=cinza, alignment=TA_CENTER)
+
+    elementos = []
+    logo = os.path.join(PASTA, "static", "img", "logo.jpg")
+    tabela_topo = Table([[
+        Image(logo, width=24 * mm, height=24 * mm, kind="proportional")
+        if os.path.exists(logo) else "",
+        [Paragraph("NK Serviços — Engenharia e Telecomunicações", estilo_empresa),
+         Paragraph("Ordem de serviço", estilo_sub)],
+    ]], colWidths=[28 * mm, largura - 28 * mm])
+    tabela_topo.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    elementos.append(tabela_topo)
+    elementos.append(HRFlowable(width="100%", thickness=1.4, color=verde))
+    elementos.append(Spacer(1, 6 * mm))
+    elementos.append(Paragraph(
+        f"Ordem de Serviço nº {ordem['numero']}", estilo_titulo))
+    elementos.append(Spacer(1, 3 * mm))
+    infos = []
+    if ordem.get("cliente"):
+        infos.append(f"<b>Cliente:</b> {xml_escape(str(ordem['cliente']))}")
+    if ordem.get("obra_nome"):
+        infos.append(f"<b>Obra:</b> {xml_escape(str(ordem['obra_nome']))}")
+    if ordem.get("titulo") and ordem["titulo"] != ordem.get("obra_nome"):
+        infos.append(f"<b>Título:</b> {xml_escape(str(ordem['titulo']))}")
+    if ordem.get("criado_em"):
+        infos.append(f"<b>Data:</b> {xml_escape(_fmt_data_br(ordem['criado_em']))}")
+    if ordem.get("status"):
+        infos.append(f"<b>Status:</b> {xml_escape(str(ordem['status']))}")
+    if ordem.get("orcamento_id"):
+        infos.append(f"<b>Orçamento:</b> nº {ordem['orcamento_id']}")
+    for info in infos:
+        elementos.append(Paragraph(info, estilo_info))
+    if ordem.get("descricao"):
+        elementos.append(Spacer(1, 3 * mm))
+        elementos.append(Paragraph(
+            f"<b>Descrição do serviço:</b> {xml_escape(str(ordem['descricao']))}",
+            estilo_info))
+    elementos.append(Spacer(1, 5 * mm))
+
+    linhas = [[
+        Paragraph("Descrição", estilo_cab),
+        Paragraph("Projeto", estilo_cab),
+        Paragraph("Und", estilo_cab),
+        Paragraph("Qtd", estilo_cab),
+        Paragraph("Valor unitário", estilo_cab),
+        Paragraph("Total do item", estilo_cab),
+    ]]
+    for item in ordem["itens"]:
+        linhas.append([
+            Paragraph(xml_escape(str(item.get("descricao") or "")), estilo_cel),
+            Paragraph(xml_escape(str(item.get("projeto") or "—")), estilo_cel_centro),
+            Paragraph(xml_escape(str(item.get("unidade") or "")), estilo_cel_centro),
+            Paragraph(_fmt_qtd(item.get("quantidade")), estilo_cel_centro),
+            Paragraph(f"R$ {formatar_brl(item.get('valor_unitario'))}", estilo_cel_dir),
+            Paragraph(f"R$ {formatar_brl(item.get('valor_total'))}", estilo_cel_dir),
+        ])
+    linhas.append([
+        "", "", "",
+        Paragraph("Valor total", estilo_total_rotulo), "",
+        Paragraph(f"R$&nbsp;{formatar_brl(ordem['valor_total'])}", estilo_total),
+    ])
+    colunas = [largura * 0.34, largura * 0.16, largura * 0.08,
+               largura * 0.09, largura * 0.15, largura * 0.18]
+    tabela = Table(linhas, colWidths=colunas, repeatRows=1)
+    estilo_tabela = [
+        ("BACKGROUND", (0, 0), (-1, 0), verde),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -2), 0.5, borda),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("BACKGROUND", (0, -1), (-1, -1), verde_escuro),
+        ("SPAN", (0, -1), (2, -1)),
+        ("SPAN", (3, -1), (4, -1)),
+        ("TOPPADDING", (0, -1), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), 8),
+    ]
+    for indice in range(1, len(linhas) - 1):
+        if indice % 2 == 0:
+            estilo_tabela.append(("BACKGROUND", (0, indice), (-1, indice), azul_linha))
+    tabela.setStyle(TableStyle(estilo_tabela))
+    elementos.append(tabela)
+
+    elementos.append(Spacer(1, 18 * mm))
+    assinatura = Table([
+        ["", "", ""],
+        [Paragraph("Responsável NK Serviços", estilo_assinatura), "",
+         Paragraph("Cliente", estilo_assinatura)],
+    ], colWidths=[largura * 0.42, largura * 0.16, largura * 0.42])
+    assinatura.setStyle(TableStyle([
+        ("LINEABOVE", (0, 0), (0, 0), 0.8, cinza),
+        ("LINEABOVE", (2, 0), (2, 0), 0.8, cinza),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 1), (-1, 1), 4),
+    ]))
+    elementos.append(assinatura)
+    elementos.append(Spacer(1, 12 * mm))
+    elementos.append(HRFlowable(width="100%", thickness=0.6, color=borda))
+    elementos.append(Spacer(1, 2 * mm))
+    elementos.append(Paragraph(
+        "NK Serviços — Engenharia e Telecomunicações", estilo_rodape))
+    documento.build(elementos)
+    buffer.seek(0)
+    return buffer
+
+
 def listar_retiradas():
     conexao = conectar()
     try:
@@ -1707,6 +1963,7 @@ def obra_detalhe(obra_id):
     return render_template("obra_detalhe.html", obra=obra, retiradas=retiradas,
                            nfse=nfse, ordens=ordens,
                            ferramentas_obra=ferramentas_em_obra(obra_id),
+                           ordens_servico=ordens_servico_da_obra(obra_id),
                            criada=request.args.get("criada"), aviso=request.args.get("aviso"), **contexto())
 
 @app.route("/obras/nova", methods=["GET", "POST"])
@@ -2823,6 +3080,163 @@ def orcamento_virar_obra(orcamento_id):
                            **contexto())
 
 
+
+@app.route("/ordens-servico")
+@login_obrigatorio
+def ordens_servico():
+    busca = request.args.get("q") or ""
+    status = request.args.get("status") or ""
+    return render_template(
+        "ordens_servico.html",
+        lista_os=listar_ordens_servico(busca, status),
+        busca=busca, status_filtro=status, status_os=STATUS_OS,
+        aviso=request.args.get("aviso"), **contexto())
+
+
+@app.route("/ordens-servico/<int:numero>")
+@login_obrigatorio
+def ordem_servico_detalhe(numero):
+    ordem = buscar_ordem_servico(numero)
+    if not ordem:
+        return redirect(url_for("ordens_servico", aviso="nao_encontrada"))
+    return render_template("ordem_servico_detalhe.html", ordem=ordem,
+                           status_os=STATUS_OS,
+                           aviso=request.args.get("aviso"), **contexto())
+
+
+@app.route("/ordens-servico/<int:numero>/pdf")
+@login_obrigatorio
+def ordem_servico_pdf(numero):
+    ordem = buscar_ordem_servico(numero)
+    if not ordem:
+        return redirect(url_for("ordens_servico", aviso="nao_encontrada"))
+    pdf = gerar_pdf_ordem_servico(ordem)
+    cliente_slug = _slug_arquivo(ordem.get("cliente"))
+    nome_arquivo = f"os-{numero}" + (f"-{cliente_slug}" if cliente_slug else "") + ".pdf"
+    registrar_historico(
+        "Gerar PDF O.S.",
+        f'PDF da O.S. nº {numero} da obra "{ordem["obra_nome"]}" gerado '
+        f'(total R$ {ordem["valor_total"]:.2f}).')
+    return send_file(pdf, mimetype="application/pdf",
+                     as_attachment=True, download_name=nome_arquivo)
+
+
+@app.route("/ordens-servico/<int:numero>/status", methods=["POST"])
+@login_obrigatorio
+def ordem_servico_status(numero):
+    ordem = buscar_ordem_servico(numero)
+    if not ordem:
+        return redirect(url_for("ordens_servico", aviso="nao_encontrada"))
+    status = request.form.get("status") or ""
+    if status not in STATUS_OS:
+        return redirect(url_for("ordem_servico_detalhe", numero=numero))
+    if status != ordem["status"]:
+        conexao = conectar()
+        try:
+            conexao.execute(
+                "UPDATE ordens_servico SET status = ? WHERE numero = ?",
+                (status, numero))
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico(
+            "O.S. " + status.lower(),
+            f'O.S. nº {numero} da obra "{ordem["obra_nome"]}" '
+            f'marcada como {status}.')
+    if request.form.get("voltar") == "lista":
+        return redirect(url_for("ordens_servico", aviso="status"))
+    return redirect(url_for("ordem_servico_detalhe", numero=numero,
+                            aviso="status"))
+
+
+@app.route("/obras/<int:obra_id>/gerar-os", methods=["GET", "POST"])
+@login_obrigatorio
+def obra_gerar_os(obra_id):
+    obra = obra_por_id(obra_id)
+    if not obra:
+        return "Obra nao encontrada.", 404
+    if obra_excluida(obra):
+        return redirect(url_for("obra_detalhe", obra_id=obra_id))
+    existente = os_ativa_da_obra(obra_id)
+    orcamento = orcamento_da_obra(obra_id)
+    nova = (request.values.get("nova") or "") == "1"
+    if request.method == "POST":
+        if existente and not nova:
+            return redirect(url_for("ordem_servico_detalhe",
+                                    numero=existente["numero"],
+                                    aviso="ja_existe"))
+        descricao = (request.form.get("descricao") or "").strip()
+        itens = []
+        orcamento_id = None
+        titulo = obra["nome"]
+        if orcamento and orcamento["itens"]:
+            orcamento_id = orcamento["id"]
+            titulo = orcamento["titulo"] or obra["nome"]
+            if not descricao:
+                descricao = (orcamento.get("observacao") or "").strip()
+            for item in orcamento["itens"]:
+                itens.append({
+                    "descricao": item["nome"],
+                    "projeto": item.get("projeto") or (
+                        "Material" if item.get("tipo") != "servico" else ""),
+                    "unidade": item.get("unidade") or "und",
+                    "quantidade": float(item["quantidade_necessaria"]),
+                    "valor_unitario": float(item["valor_unitario"]),
+                })
+        else:
+            if not descricao:
+                descricao = obra["nome"]
+            valor_txt = (request.form.get("valor") or "").strip().replace(",", ".")
+            try:
+                valor = float(valor_txt) if valor_txt else float(obra["valor"])
+            except ValueError:
+                valor = -1
+            if valor < 0:
+                return render_template(
+                    "ordem_servico_gerar.html", obra=obra, orcamento=orcamento,
+                    existente=existente, nova=nova,
+                    erro="Confira o valor da O.S.", **contexto())
+            itens.append({
+                "descricao": descricao, "projeto": "", "unidade": "und",
+                "quantidade": 1.0, "valor_unitario": round(valor, 2),
+            })
+        valor_total = round(sum(i["quantidade"] * i["valor_unitario"]
+                                for i in itens), 2)
+        conexao = conectar()
+        try:
+            cursor = conexao.execute(
+                "INSERT INTO ordens_servico (obra_id, orcamento_id, cliente, "
+                "obra_nome, titulo, descricao, valor_total, status, "
+                "criado_por, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, 'Aberta', ?, ?)",
+                (obra_id, orcamento_id, obra["cliente"], obra["nome"], titulo,
+                 descricao, valor_total, session.get("nome") or "",
+                 datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+            numero = cursor.lastrowid
+            conexao.executemany(
+                "INSERT INTO ordem_servico_itens (os_numero, descricao, "
+                "projeto, unidade, quantidade, valor_unitario, valor_total) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(numero, i["descricao"], i["projeto"], i["unidade"],
+                  i["quantidade"], round(i["valor_unitario"], 2),
+                  round(i["quantidade"] * i["valor_unitario"], 2))
+                 for i in itens])
+            conexao.commit()
+        finally:
+            conexao.close()
+        registrar_historico(
+            "Gerar O.S.",
+            f'O.S. nº {numero} gerada para a obra "{obra["nome"]}"'
+            + (f" de {obra['cliente']}" if obra["cliente"] else "")
+            + f' (R$ {valor_total:.2f}, {len(itens)} item(ns)'
+            + (f", orçamento nº {orcamento_id}" if orcamento_id else "")
+            + ").")
+        return redirect(url_for("ordem_servico_detalhe", numero=numero,
+                                aviso="criada"))
+    return render_template("ordem_servico_gerar.html", obra=obra,
+                           orcamento=orcamento, existente=existente,
+                           nova=nova, erro=None, **contexto())
+
+
 @app.route("/ordem-compra/<int:numero>/aprovar", methods=["POST"])
 @login_obrigatorio
 def ordem_aprovar(numero):
@@ -3329,6 +3743,33 @@ def exportar_excel_geral():
             12: sum(o["resumo"]["total"] for o in orcamentos),
         })
     formatar_dinheiro(ws, (11, 12))
+
+
+    # --- Ordens de Servico -------------------------------------------------
+    ordens_servico_lista = listar_ordens_servico()
+    ws = wb.create_sheet("Ordens de Serviço")
+    preparar(ws, ["Número", "Data", "Cliente", "Obra", "Título", "Status",
+                  "Descrição", "Item", "Projeto", "Unidade", "Quantidade",
+                  "Valor unitário (R$)", "Total do item (R$)",
+                  "Valor total da O.S. (R$)"],
+             [10, 12, 26, 28, 28, 14, 32, 32, 16, 10, 14, 18, 18, 20])
+    for o in ordens_servico_lista:
+        for i in o["itens"] or [{"descricao": "", "projeto": "", "unidade": "",
+                                 "quantidade": "", "valor_unitario": "",
+                                 "valor_total": ""}]:
+            ws.append([o["numero"], o.get("criado_em") or "", o["cliente"],
+                       o["obra_nome"], o["titulo"], o["status"],
+                       o["descricao"], i["descricao"], i["projeto"],
+                       i["unidade"], i["quantidade"],
+                       round(i["valor_unitario"], 2)
+                       if isinstance(i["valor_unitario"], (int, float)) else "",
+                       i["valor_total"], round(o["valor_total"], 2)])
+    if ordens_servico_lista:
+        ws.append([])
+        linha_total(ws, "TOTAL", {
+            14: sum(o["valor_total"] for o in ordens_servico_lista),
+        })
+    formatar_dinheiro(ws, (12, 13, 14))
 
 
     # --- Ferramentas -------------------------------------------------------
