@@ -44,7 +44,7 @@
         <h2>Esta obra já tem O.S.</h2>
         <table>
           <tr><th>Nº</th><th>Data</th><th>Valor</th><th>Status</th></tr>
-          <tr><td>{{ existente.numero }}</td><td>{{ existente.criado_em }}</td><td><span class="dinheiro">R$ {{ existente.valor_total|brl }}</span></td><td>{{ existente.status }}</td></tr>
+          <tr><td>{{ existente.numero }}</td><td>{{ existente.criado_em|manaus }}</td><td><span class="dinheiro">R$ {{ existente.valor_total|brl }}</span></td><td>{{ existente.status }}</td></tr>
         </table>
         <div class="acoes-confirmar" style="padding: 15px;">
           <a href="/ordens-servico/{{ existente.numero }}" class="btn-confirmar">Ver O.S. nº {{ existente.numero }}</a>

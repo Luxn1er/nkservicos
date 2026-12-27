@@ -50,7 +50,7 @@
         <table>
           <tr><th>Data e hora</th><th>Usuário</th><th>Ação</th><th>Detalhes</th></tr>
           {% for r in registros %}
-          <tr><td>{{ r.data_hora }}</td><td>{{ r.usuario_nome }}</td><td>{{ r.acao }}</td><td>{{ r.detalhes }}</td></tr>
+          <tr><td>{{ r.data_hora|manaus }}</td><td>{{ r.usuario_nome }}</td><td>{{ r.acao }}</td><td>{{ r.detalhes }}</td></tr>
           {% else %}
           <tr><td colspan="4">Nenhum registro ainda. O histórico começa a encher a partir das ações feitas nesta versão.</td></tr>
           {% endfor %}

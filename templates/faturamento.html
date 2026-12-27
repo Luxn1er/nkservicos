@@ -88,7 +88,7 @@
           {% for n in notas %}
           <tr>
             <td>{{ n.numero }}</td>
-            <td>{{ n.data }}</td>
+            <td>{{ n.data|data_manaus }}</td>
             <td>{{ n.obra }}</td>
             <td>{{ n.tomador_nome }}</td>
             <td>{{ n.descricao_servico }}</td>

@@ -68,7 +68,7 @@
         <table>
           <tr><th>Obra</th><th>Cliente</th><th>Valor da obra</th><th>Era</th><th>Excluída</th><th></th></tr>
           {% for o in lista_obras %}
-          <tr><td><a href="/obras/{{ o.id }}">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td>{{ o.status_anterior or o.status }}</td><td>{{ o.excluida_em }}{% if o.excluida_por %}<br>por {{ o.excluida_por }}{% endif %}</td><td><a href="/obras/{{ o.id }}/restaurar" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Restaurar obra</a></td></tr>
+          <tr><td><a href="/obras/{{ o.id }}">{{ o.nome }}</a></td><td>{{ o.cliente }}</td><td><span class="dinheiro">R$ {{ o.valor|brl }}</span></td><td>{{ o.status_anterior or o.status }}</td><td>{{ o.excluida_em|manaus }}{% if o.excluida_por %}<br>por {{ o.excluida_por }}{% endif %}</td><td><a href="/obras/{{ o.id }}/restaurar" class="btn-confirmar" style="min-height:32px;padding:6px 14px;font-size:13px;">Restaurar obra</a></td></tr>
           {% endfor %}
         </table>
         {% else %}

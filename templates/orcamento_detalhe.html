@@ -37,7 +37,7 @@
     <main class="conteudo">
 
       <h1>Orçamento nº {{ orcamento.id }}</h1>
-      <p class="subtitulo">{{ orcamento.titulo }}{% if orcamento.cliente_nome %} · {{ orcamento.cliente_nome }}{% endif %} · {{ orcamento.criado_em }} · <b>{{ orcamento.status }}</b>{% if orcamento.criado_por %} · por {{ orcamento.criado_por }}{% endif %}</p>
+      <p class="subtitulo">{{ orcamento.titulo }}{% if orcamento.cliente_nome %} · {{ orcamento.cliente_nome }}{% endif %} · {{ orcamento.criado_em|data_manaus }} · <b>{{ orcamento.status }}</b>{% if orcamento.criado_por %} · por {{ orcamento.criado_por }}{% endif %}</p>
       {% if aviso == "sem_itens" %}
       <p style="background: #fde8e8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Este orçamento não tem itens, então não dá pra gerar o PDF.</p>
       {% elif aviso == "status" %}

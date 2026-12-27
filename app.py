@@ -30,7 +30,11 @@ import threading
 import time
 import unicodedata
 from xml.sax.saxutils import escape as xml_escape
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # Python antigo, sem zoneinfo
+    ZoneInfo = None
 
 from flask import Flask, render_template, request, redirect, url_for, session, send_file
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -51,6 +55,95 @@ def formatar_brl(valor):
     except (TypeError, ValueError):
         return valor
     return texto.replace(",", "X").replace(".", ",").replace("X", ".")
+
+# Fuso horario da NK: America/Manaus (UTC-4, sem horario de verao).
+# O servidor da Render roda em UTC e os registros antigos foram
+# gravados assim (texto ISO sem fuso). Por isso os timestamps com
+# hora continuam gravados em UTC e sao convertidos para Manaus so
+# na exibicao: registro antigo e novo mostram a hora certa, sem
+# migracao e sem mudar a ordenacao. Campos so de data (sem hora)
+# sao gravados ja no dia de Manaus e exibidos sem deslocar o dia.
+if ZoneInfo is not None:
+    try:
+        FUSO_MANAUS = ZoneInfo("America/Manaus")
+    except Exception:
+        FUSO_MANAUS = timezone(timedelta(hours=-4), "America/Manaus")
+else:
+    FUSO_MANAUS = timezone(timedelta(hours=-4), "America/Manaus")
+
+
+def _agora_manaus():
+    return datetime.now(timezone.utc).astimezone(FUSO_MANAUS)
+
+
+def _hoje_manaus():
+    """Data de hoje em Manaus (o servidor em UTC vira o dia 4h antes)."""
+    return _agora_manaus().date()
+
+
+def _agora_utc_texto(formato="%Y-%m-%d %H:%M:%S"):
+    """Agora em UTC no formato gravado no banco (exibicao converte)."""
+    return datetime.now(timezone.utc).strftime(formato)
+
+
+def _parse_data_hora_gravada(texto):
+    """Le timestamp gravado. Devolve (datetime_utc_ou_None, tem_hora,
+    tem_segundos). Formatos: ISO com/sem segundos, ISO so data e o
+    formato antigo de obra excluida dd/mm/aaaa hh:mm, todos em UTC
+    quando tem hora."""
+    for formato, tem_hora, tem_segundos in (
+            ("%Y-%m-%d %H:%M:%S", True, True),
+            ("%Y-%m-%d %H:%M", True, False),
+            ("%d/%m/%Y %H:%M:%S", True, True),
+            ("%d/%m/%Y %H:%M", True, False),
+            ("%Y-%m-%d", False, False),
+            ("%d/%m/%Y", False, False)):
+        try:
+            return datetime.strptime(texto, formato), tem_hora, tem_segundos
+        except ValueError:
+            continue
+    return None, False, False
+
+
+def formatar_data_hora_manaus(valor):
+    """Timestamp gravado em UTC -> dd/mm/aaaa hh:mm[:ss] em Manaus.
+    Valor so de data vira dd/mm/aaaa sem mudar o dia."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return ""
+    momento, tem_hora, tem_segundos = _parse_data_hora_gravada(texto)
+    if momento is None:
+        return texto
+    if not tem_hora:
+        return momento.strftime("%d/%m/%Y")
+    local = momento.replace(tzinfo=timezone.utc).astimezone(FUSO_MANAUS)
+    return local.strftime("%d/%m/%Y %H:%M:%S" if tem_segundos
+                          else "%d/%m/%Y %H:%M")
+
+
+def formatar_data_manaus(valor):
+    """So a data em Manaus: timestamp em UTC converte (pode voltar
+    um dia de madrugada); valor so de data nao desloca."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return ""
+    momento, tem_hora, _segundos = _parse_data_hora_gravada(texto)
+    if momento is None:
+        return texto
+    if tem_hora:
+        momento = momento.replace(tzinfo=timezone.utc).astimezone(FUSO_MANAUS)
+    return momento.strftime("%d/%m/%Y")
+
+
+@app.template_filter("manaus")
+def _filtro_manaus(valor):
+    return formatar_data_hora_manaus(valor)
+
+
+@app.template_filter("data_manaus")
+def _filtro_data_manaus(valor):
+    return formatar_data_manaus(valor)
+
 # SECRET_KEY assina o cookie de login: quem conhece a chave forja uma
 # sessao de admin SEM senha (o login e so o cookie assinado). Por isso
 # NAO existe chave fixa no codigo: na Render, defina SECRET_KEY como
@@ -223,7 +316,7 @@ def listar_backups():
         backups.append({
             "nome": nome,
             "tamanho_kb": max(1, round(info.st_size / 1024)),
-            "modificado": datetime.fromtimestamp(info.st_mtime).strftime("%d/%m/%Y %H:%M"),
+            "modificado": datetime.fromtimestamp(info.st_mtime, tz=timezone.utc).astimezone(FUSO_MANAUS).strftime("%d/%m/%Y %H:%M"),
         })
     return backups
 
@@ -249,7 +342,7 @@ def fazer_backup_automatico():
     """Backup diario: um por dia; se o de hoje ja existe, nao refaz.
     Nunca derruba o app: qualquer falha so vai para o log."""
     try:
-        nome = f"backup-{date.today().isoformat()}.db"
+        nome = f"backup-{_hoje_manaus().isoformat()}.db"
         destino = os.path.join(PASTA_BACKUPS, nome)
         if os.path.exists(destino):
             _aplicar_retencao_backup()
@@ -265,7 +358,7 @@ def fazer_backup_automatico():
 
 def fazer_backup_agora():
     """Backup manual salvo no servidor, com data e hora no nome."""
-    nome = f"backup-{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.db"
+    nome = f"backup-{_agora_manaus().strftime('%Y-%m-%d_%H%M%S')}.db"
     destino = os.path.join(PASTA_BACKUPS, nome)
     _copiar_banco(destino)
     print(f"[NK] Backup manual criado: {destino}", flush=True)
@@ -1115,13 +1208,9 @@ def _fmt_qtd(valor):
 
 
 def _fmt_data_br(valor):
-    texto = str(valor or "").strip()
-    for formato in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(texto, formato).strftime("%d/%m/%Y")
-        except ValueError:
-            pass
-    return texto
+    # Data em Manaus: timestamp gravado em UTC converte antes de
+    # pegar o dia; campo so de data nao desloca (ver FUSO_MANAUS).
+    return formatar_data_manaus(valor)
 
 
 def _slug_arquivo(texto):
@@ -1582,7 +1671,7 @@ def registrar_historico(acao, detalhes=""):
         try:
             conexao.execute(
                 "INSERT INTO historico (data_hora, usuario_nome, acao, detalhes) VALUES (?, ?, ?, ?)",
-                (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                (_agora_utc_texto(),
                  session.get("nome") or "Sistema", acao, detalhes),
             )
             conexao.commit()
@@ -1884,7 +1973,7 @@ def backup_agora():
 @admin_obrigatorio
 def backup_download():
     """Baixa uma copia consistente do banco agora, com data/hora no nome."""
-    carimbo = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    carimbo = _agora_manaus().strftime("%Y-%m-%d_%H%M%S")
     with tempfile.TemporaryDirectory() as pasta_tmp:
         caminho = os.path.join(pasta_tmp, "backup.db")
         _copiar_banco(caminho)
@@ -2075,7 +2164,7 @@ def obra_nova():
                     cursor_oc = conexao.execute(
                         "INSERT INTO ordens_compra (fornecedor, material, quantidade, valor, status, data, obra, tipo, especificacao) VALUES (?, ?, ?, ?, 'Pendente', ?, ?, 'material', '')",
                         (oc["fornecedor"], oc_item, oc["quantidade"], oc_valor,
-                         date.today().isoformat(), valores["nome"]),
+                         _hoje_manaus().isoformat(), valores["nome"]),
                     )
                     numero_oc = cursor_oc.lastrowid
                 conexao.commit()
@@ -2284,7 +2373,7 @@ def orcamento_confirmar():
             "INSERT INTO orcamentos (cliente_id, cliente_nome, titulo, status, observacao, criado_por, criado_em) "
             "VALUES (?, ?, ?, 'Pendente', ?, ?, ?)",
             (cliente_id, cliente_nome, titulo, observacao,
-             session.get("nome") or "", date.today().isoformat()),
+             session.get("nome") or "", _hoje_manaus().isoformat()),
         )
         orcamento_id = cursor.lastrowid
         conexao.executemany(
@@ -2418,7 +2507,7 @@ def lpu():
                     "VALUES (?, ?, ?, ?, 1, ?, ?)",
                     (dados["descricao"], dados["projeto"], dados["unidade"],
                      dados["valor"], session.get("nome") or "",
-                     date.today().isoformat()))
+                     _hoje_manaus().isoformat()))
                 conexao.commit()
             finally:
                 conexao.close()
@@ -2509,7 +2598,7 @@ def ferramentas():
                     "INSERT INTO ferramentas (nome, quantidade_total, observacao, criado_por, criado_em) "
                     "VALUES (?, ?, ?, ?, ?)",
                     (dados["nome"], dados["quantidade_total"], dados["observacao"],
-                     session.get("nome") or "", date.today().isoformat()))
+                     session.get("nome") or "", _hoje_manaus().isoformat()))
                 conexao.commit()
             finally:
                 conexao.close()
@@ -2653,7 +2742,7 @@ def ferramenta_mandar_confirmar():
     obra, itens, erro, responsavel = _ler_mandar_ferramentas(request.form)
     if erro:
         return redirect(url_for("ferramentas", aviso="erro_mandar", erro=erro))
-    grupo = datetime.now().strftime("%Y%m%d%H%M%S") + "-" + str(obra["id"])
+    grupo = _agora_utc_texto("%Y%m%d%H%M%S") + "-" + str(obra["id"])
     conexao = conectar()
     try:
         for item in itens:
@@ -2662,7 +2751,7 @@ def ferramenta_mandar_confirmar():
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (item["ferramenta"]["id"], obra["id"], item["quantidade"],
                  session.get("nome") or "",
-                 datetime.now().strftime("%Y-%m-%d %H:%M"),
+                 _agora_utc_texto("%Y-%m-%d %H:%M"),
                  responsavel, grupo))
         conexao.commit()
     finally:
@@ -2830,7 +2919,7 @@ def ferramenta_devolver(movimento_id):
             erro = f'Devolva entre 1 e {movimento["quantidade_aberta"]}.'
         else:
             devolvido_responsavel = (request.form.get("devolvido_responsavel") or "").strip()
-            agora = datetime.now().strftime("%Y-%m-%d %H:%M")
+            agora = _agora_utc_texto("%Y-%m-%d %H:%M")
             baixa_total = (qtd == movimento["quantidade_aberta"])
             conexao = conectar()
             try:
@@ -2839,7 +2928,7 @@ def ferramenta_devolver(movimento_id):
                         "UPDATE ferramenta_obra SET quantidade_devolvida = quantidade, "
                         "devolvido_por = ?, devolvido_em = ?, devolvido_data_hora = ?, "
                         "devolvido_responsavel = ? WHERE id = ?",
-                        (session.get("nome") or "", date.today().isoformat(), agora,
+                        (session.get("nome") or "", _hoje_manaus().isoformat(), agora,
                          devolvido_responsavel, movimento_id))
                 else:
                     conexao.execute(
@@ -2961,7 +3050,7 @@ def obra_excluir(obra_id):
         conexao.close()
     ferramentas_abertas = ferramentas_em_obra(obra_id)
     if request.method == "POST":
-        agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+        agora = _agora_utc_texto("%Y-%m-%d %H:%M")
         conexao = conectar()
         try:
             conexao.execute(
@@ -3210,7 +3299,7 @@ def obra_gerar_os(obra_id):
                 "criado_por, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, 'Aberta', ?, ?)",
                 (obra_id, orcamento_id, obra["cliente"], obra["nome"], titulo,
                  descricao, valor_total, session.get("nome") or "",
-                 datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+                 _agora_utc_texto()))
             numero = cursor.lastrowid
             conexao.executemany(
                 "INSERT INTO ordem_servico_itens (os_numero, descricao, "
@@ -3510,7 +3599,7 @@ def ordem_compra_confirmar():
         cursor = conexao.execute(
             "INSERT INTO ordens_compra (fornecedor, material, quantidade, valor, status, data, obra, tipo, especificacao) VALUES (?, ?, ?, ?, 'Pendente', ?, ?, ?, ?)",
             (fornecedor, material_oc, quantidade_oc, valor_oc,
-             date.today().isoformat(), obra_nome, tipo_oc, especificacao_oc),
+             _hoje_manaus().isoformat(), obra_nome, tipo_oc, especificacao_oc),
         )
         numero_oc = cursor.lastrowid
         conexao.executemany(
@@ -3552,7 +3641,7 @@ def ordem_compra_excel():
             preco_unitario = round(item["valor"] / quantidade, 2) if quantidade else 0.0
             ws.append([
                 o["numero"],
-                o.get("data") or "",
+                _fmt_data_br(o.get("data")),
                 o["fornecedor"],
                 item["material"],
                 o.get("tipo") or "material",
@@ -3685,7 +3774,7 @@ def exportar_excel_geral():
         for item in o.get("itens") or [{"material": o["material"],
                                          "quantidade": o["quantidade"],
                                          "valor": o["valor"]}]:
-            ws.append([o["numero"], o.get("data") or "", o["fornecedor"],
+            ws.append([o["numero"], _fmt_data_br(o.get("data")), o["fornecedor"],
                        o.get("tipo") or "material", item["material"],
                        o.get("especificacao") or "", item["quantidade"],
                        round(item["valor"], 2), o["status"],
@@ -3731,7 +3820,7 @@ def exportar_excel_geral():
              [10, 12, 26, 28, 12, 12, 32, 16, 10, 14, 18, 18])
     for o in orcamentos:
         for i in o["itens"]:
-            ws.append([o["id"], o.get("criado_em") or "", o.get("cliente_nome") or "",
+            ws.append([o["id"], _fmt_data_br(o.get("criado_em")), o.get("cliente_nome") or "",
                        o["titulo"], o["status"],
                        "Serviço" if i.get("tipo") == "servico" else "Material (antigo)",
                        i["nome"], i.get("projeto") or "", i["unidade"],
@@ -3757,7 +3846,7 @@ def exportar_excel_geral():
         for i in o["itens"] or [{"descricao": "", "projeto": "", "unidade": "",
                                  "quantidade": "", "valor_unitario": "",
                                  "valor_total": ""}]:
-            ws.append([o["numero"], o.get("criado_em") or "", o["cliente"],
+            ws.append([o["numero"], _fmt_data_br(o.get("criado_em")), o["cliente"],
                        o["obra_nome"], o["titulo"], o["status"],
                        o["descricao"], i["descricao"], i["projeto"],
                        i["unidade"], i["quantidade"],
@@ -3778,13 +3867,13 @@ def exportar_excel_geral():
     ws = wb.create_sheet("Ferramentas")
     preparar(ws, ["Ferramenta", "Total", "Disponível no estoque", "Em obra",
                   "Obra", "Quantidade na obra", "Desde", "Quem levou"],
-             [30, 10, 22, 10, 30, 18, 12, 18])
+             [30, 10, 22, 10, 30, 18, 18, 18])
     for f in ferramentas_lista:
         ws.append([f["nome"], f["quantidade_total"], f["disponivel"],
                    f["em_obra"], "", "", "", ""])
     for m in ferramentas_obra_lista:
         ws.append([m["ferramenta_nome"], "", "", "", m["obra_nome"],
-                   m["quantidade_aberta"], m["retirado_em"], m["retirado_por"]])
+                   m["quantidade_aberta"], formatar_data_hora_manaus(m["retirado_em"]), m["retirado_por"]])
 
     # --- Faturamento / NFS-e ----------------------------------------------
     notas = listar_notas_fiscais()
@@ -3793,7 +3882,7 @@ def exportar_excel_geral():
                   "ISS (R$)", "Valor líquido (R$)", "Status"],
              [10, 12, 30, 30, 18, 14, 18, 20])
     for n in notas:
-        ws.append([n["numero"], n["data"], n["tomador_nome"], n["obra"],
+        ws.append([n["numero"], _fmt_data_br(n["data"]), n["tomador_nome"], n["obra"],
                    round(n["valor_bruto"], 2), round(n["valor_iss"], 2),
                    round(n["valor_liquido"], 2), n["status"]])
     if notas:
@@ -3816,7 +3905,7 @@ def exportar_excel_geral():
         arquivo,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         as_attachment=True,
-        download_name=f"nk_servicos_geral_{date.today().isoformat()}.xlsx",
+        download_name=f"nk_servicos_geral_{_hoje_manaus().isoformat()}.xlsx",
     )
 
 
@@ -3960,7 +4049,7 @@ def nota_fiscal():
                         valor_liquido, status)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
-                        date.today().isoformat(),
+                        _hoje_manaus().isoformat(),
                         request.form.get("obra"),
                         request.form.get("tomador_nome").strip(),
                         (request.form.get("tomador_documento") or "").strip(),

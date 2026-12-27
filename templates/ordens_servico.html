@@ -54,7 +54,7 @@
         <table>
           <tr><th>Nº</th><th>Obra</th><th>Cliente</th><th>Data</th><th>Valor</th><th>Status</th><th></th></tr>
           {% for o in lista_os %}
-          <tr><td><a href="/ordens-servico/{{ o.numero }}">{{ o.numero }}</a></td><td>{{ o.obra_nome }}</td><td>{{ o.cliente }}</td><td>{{ o.criado_em[:10] }}</td><td><span class="dinheiro">R$ {{ o.valor_total|brl }}</span></td><td><span class="selo-status {% if o.status == 'Concluída' %}concluida{% elif o.status == 'Cancelada' %}pausada{% else %}andamento{% endif %}">{{ o.status }}</span>
+          <tr><td><a href="/ordens-servico/{{ o.numero }}">{{ o.numero }}</a></td><td>{{ o.obra_nome }}</td><td>{{ o.cliente }}</td><td>{{ o.criado_em|data_manaus }}</td><td><span class="dinheiro">R$ {{ o.valor_total|brl }}</span></td><td><span class="selo-status {% if o.status == 'Concluída' %}concluida{% elif o.status == 'Cancelada' %}pausada{% else %}andamento{% endif %}">{{ o.status }}</span>
           <form method="post" action="/ordens-servico/{{ o.numero }}/status" class="form-status-obra">
             <input type="hidden" name="voltar" value="lista">
             <select name="status" onchange="this.form.submit()" aria-label="Trocar status da O.S.">

@@ -40,7 +40,7 @@
     <main class="conteudo">
       <div class="aviso">DOCUMENTO INTERNO — NÃO É UMA NFS-e AUTORIZADA PELA PREFEITURA/SEFAZ</div>
       <h1>Nota Fiscal de Serviço — nº interno {{ nota.numero }}</h1>
-      <p style="margin-bottom: 15px;">Data: {{ nota.data }} &nbsp;|&nbsp; Status: {{ nota.status }}</p>
+      <p style="margin-bottom: 15px;">Data: {{ nota.data|data_manaus }} &nbsp;|&nbsp; Status: {{ nota.status }}</p>
       <div class="painel" style="margin-bottom: 20px; padding: 15px;">
         <h2>Emitente</h2>
         <p>{{ emitente_nome }}<br>CNPJ {{ emitente_cnpj }}<br>{{ emitente_cidade }}</p>

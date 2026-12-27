@@ -41,7 +41,7 @@
           <tr><th>Obra</th><td>{{ obra.nome }}</td></tr>
           <tr><th>Cliente</th><td>{{ obra.cliente }}</td></tr>
           <tr><th>Volta como</th><td>{{ obra.status_anterior or obra.status }}</td></tr>
-          <tr><th>Excluída</th><td>{{ obra.excluida_em }}{% if obra.excluida_por %} por {{ obra.excluida_por }}{% endif %}</td></tr>
+          <tr><th>Excluída</th><td>{{ obra.excluida_em|manaus }}{% if obra.excluida_por %} por {{ obra.excluida_por }}{% endif %}</td></tr>
         </table>
         <p style="padding: 15px; font-size: 15px; background: #e8f5d8;">Restaurar a obra <b>{{ obra.nome }}</b>? Ela volta pras listas com tudo que tinha: retiradas, ordens, ferramentas e notas.</p>
         <div class="acoes-confirmar" style="padding: 0 15px 15px;">

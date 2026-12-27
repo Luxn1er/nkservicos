@@ -37,7 +37,7 @@
     <main class="conteudo">
 
       <h1>Ordem de Serviço nº {{ ordem.numero }}</h1>
-      <p class="subtitulo">{{ ordem.obra_nome }}{% if ordem.cliente %} · {{ ordem.cliente }}{% endif %} · {{ ordem.criado_em }} · <span class="selo-status {% if ordem.status == 'Concluída' %}concluida{% elif ordem.status == 'Cancelada' %}pausada{% else %}andamento{% endif %}">{{ ordem.status }}</span>{% if ordem.criado_por %} · por {{ ordem.criado_por }}{% endif %}</p>
+      <p class="subtitulo">{{ ordem.obra_nome }}{% if ordem.cliente %} · {{ ordem.cliente }}{% endif %} · {{ ordem.criado_em|manaus }} · <span class="selo-status {% if ordem.status == 'Concluída' %}concluida{% elif ordem.status == 'Cancelada' %}pausada{% else %}andamento{% endif %}">{{ ordem.status }}</span>{% if ordem.criado_por %} · por {{ ordem.criado_por }}{% endif %}</p>
       {% if aviso == "criada" %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">O.S. nº {{ ordem.numero }} gerada.</p>
       {% elif aviso == "ja_existe" %}<p style="background: #fff3cd; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Esta obra já tem a O.S. nº {{ ordem.numero }}. Pra gerar outra, use "Gerar nova O.S." abaixo.</p>
       {% elif aviso == "status" %}<p style="background: #e8f5d8; padding: 10px; border-radius: 4px; font-size: 14px; margin-bottom: 15px;">Status atualizado para {{ ordem.status }}.</p>{% endif %}

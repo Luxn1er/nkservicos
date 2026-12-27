@@ -40,7 +40,7 @@
           <img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="NK Serviços" style="height:56px;">
           <div><h1 style="margin:0;">Cautela de Ferramentas</h1><p style="margin:2px 0;color:#555;">NK Serviços — Engenharia e Telecomunicações</p></div>
         </div>
-        <p style="font-size:15px;">Saída: <b>{{ data }}</b> &nbsp;|&nbsp; Obra: <b>{{ obra_nome }}</b> &nbsp;|&nbsp; Registrado por: {{ registrado_por }} &nbsp;|&nbsp; Status: <b>{{ status_cautela }}</b> &nbsp;|&nbsp; {% if assinada %}<span class="selo-estoque">Assinada</span>{% else %}<span class="selo-comprar">Aguardando foto assinada</span>{% endif %}</p>
+        <p style="font-size:15px;">Saída: <b>{{ data|manaus }}</b> &nbsp;|&nbsp; Obra: <b>{{ obra_nome }}</b> &nbsp;|&nbsp; Registrado por: {{ registrado_por }} &nbsp;|&nbsp; Status: <b>{{ status_cautela }}</b> &nbsp;|&nbsp; {% if assinada %}<span class="selo-estoque">Assinada</span>{% else %}<span class="selo-comprar">Aguardando foto assinada</span>{% endif %}</p>
         <table style="margin:14px 0;">
           <tr><th>Ferramenta</th><th>Saiu</th><th>Devolvida</th><th>Em aberto</th></tr>
           {% for m in movimentos %}<tr><td>{{ m.ferramenta_nome }}</td><td>{{ m.quantidade }}</td><td>{{ m.quantidade_devolvida or 0 }}</td><td>{{ m.quantidade_aberta }}</td></tr>{% endfor %}
@@ -49,7 +49,7 @@
         <div style="border-top:1px solid #ddd;margin-top:18px;padding-top:14px;">
           <h2 style="margin:0 0 8px;">Devolução / baixa — {{ status_cautela }}</h2>
           {% for m in movimentos %}{% if m.quantidade_devolvida %}
-          <p style="font-size:15px;margin:4px 0;">{{ m.quantidade_devolvida }}x {{ m.ferramenta_nome }} devolvida{% if m.devolvido_data_hora %} em <b>{{ m.devolvido_data_hora }}</b>{% endif %}{% if m.devolvido_responsavel %} por <b>{{ m.devolvido_responsavel }}</b>{% endif %}{% if m.quantidade_aberta %} — ainda faltam {{ m.quantidade_aberta }} em aberto{% else %} — baixa total{% endif %}.</p>
+          <p style="font-size:15px;margin:4px 0;">{{ m.quantidade_devolvida }}x {{ m.ferramenta_nome }} devolvida{% if m.devolvido_data_hora %} em <b>{{ m.devolvido_data_hora|manaus }}</b>{% endif %}{% if m.devolvido_responsavel %} por <b>{{ m.devolvido_responsavel }}</b>{% endif %}{% if m.quantidade_aberta %} — ainda faltam {{ m.quantidade_aberta }} em aberto{% else %} — baixa total{% endif %}.</p>
           {% endif %}{% endfor %}
           {% if status_cautela == "Aberta" %}<p style="font-size:14px;color:#555;">Preencher na devolução: Data ____/____/________ &nbsp; Quem devolveu: ______________________</p>{% endif %}
           <div style="margin-top:30px;max-width:380px;">
