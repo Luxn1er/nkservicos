@@ -457,3 +457,17 @@ button.btn-mini:hover { background: var(--green-soft); }
     width: 44px; height: 44px; min-width: 44px; min-height: 44px;
   }
 }
+
+/* ---- Linha de item no celular (v13) ----
+   Orcamento: o select do servico aparecia cortado ("E...") ao
+   lado de Qtd e Valor. Agora servico/material em largura total,
+   Qtd e Valor lado a lado embaixo e o X discreto alinhado. */
+@media (max-width: 768px) {
+  .form-orcamento .item-servico { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; }
+  .form-orcamento .item-servico .servico-id { grid-column: 1 / -1; }
+  .form-orcamento .item-servico .item-info { grid-column: 1 / -1; text-align: left; }
+  .form-ordem .item-linha .item-quantidade,
+  .form-ordem .item-linha .item-valor,
+  .form-orcamento .item-servico .servico-quantidade,
+  .form-orcamento .item-servico .servico-valor { min-width: 0; }
+}

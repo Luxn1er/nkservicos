@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ordem de Compra - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=13">
 </head>
 <body>
   <header class="topo">
@@ -99,8 +99,8 @@
               <input type="text" name="item_material" class="item-material" placeholder="Material (ex.: telha)" required>
               <input type="text" name="item_quantidade" class="item-quantidade" placeholder="Quantidade (ex.: 30)" required oninput="atualizarTotalOrdem()">
               <input type="number" step="0.01" min="0" name="item_valor" class="item-valor" placeholder="Valor unitário R$" required oninput="atualizarTotalOrdem()">
-              <span class="item-subtotal" title="Total deste item"></span>
               <button type="button" class="btn-remover-item" title="Remover item" aria-label="Remover item" onclick="removerItemOrdem(this)">✕</button>
+              <span class="item-subtotal" title="Total deste item"></span>
             </div>
           </div>
           <div class="itens-acoes">

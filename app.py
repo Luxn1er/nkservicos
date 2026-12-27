@@ -1964,20 +1964,18 @@ def orcamento():
         # Passo 1: confirma antes de criar. Orcamento e so servicos
         # da LPU; material se resolve depois, na obra.
         itens, erro_itens = ler_itens_orcamento(request.form)
+        # Cliente so cadastrado (pedido do lunier em 27/12/2026):
+        # sem nome digitado; o nome vem sempre do cadastro.
         cliente_id_txt = (request.form.get("cliente_id") or "").strip()
-        cliente_id = None
-        cliente_nome = (request.form.get("cliente_nome") or "").strip()
-        if cliente_id_txt:
-            try:
-                cliente_id = int(cliente_id_txt)
-            except ValueError:
-                cliente_id = None
-            cliente = next((c for c in listar_clientes()
-                            if c["id"] == cliente_id), None)
-            if cliente and not cliente_nome:
-                cliente_nome = cliente["nome"]
-            elif not cliente:
-                cliente_id = None
+        try:
+            cliente_id = int(cliente_id_txt) if cliente_id_txt else None
+        except ValueError:
+            cliente_id = None
+        cliente = next((c for c in listar_clientes()
+                        if c["id"] == cliente_id), None)
+        if not cliente:
+            cliente_id = None
+        cliente_nome = cliente["nome"] if cliente else ""
         dados = {
             "cliente_id": cliente_id,
             "cliente_nome": cliente_nome,
@@ -1988,6 +1986,8 @@ def orcamento():
         dados["resumo"] = resumo_orcamento(dados["itens"])
         if not dados["titulo"]:
             erro = "Preencha o titulo do orcamento."
+        elif not cliente:
+            erro = "Escolha um cliente cadastrado. Se ainda nao tem, cadastre em Clientes primeiro."
         elif erro_itens:
             erro = erro_itens
         else:
@@ -2006,12 +2006,18 @@ def orcamento_confirmar():
     titulo = (request.form.get("titulo") or "").strip()
     if not titulo or erro_itens:
         return redirect(url_for("orcamento"))
+    # Cliente so cadastrado: valida no servidor e ignora qualquer
+    # nome digitado que venha no formulario.
     cliente_id_txt = (request.form.get("cliente_id") or "").strip()
     try:
         cliente_id = int(cliente_id_txt) if cliente_id_txt else None
     except ValueError:
         cliente_id = None
-    cliente_nome = (request.form.get("cliente_nome") or "").strip()
+    cliente = next((c for c in listar_clientes()
+                    if c["id"] == cliente_id), None)
+    if not cliente:
+        return redirect(url_for("orcamento"))
+    cliente_nome = cliente["nome"]
     observacao = (request.form.get("observacao") or "").strip()
     calculados = calcular_itens_orcamento(itens)
     resumo = resumo_orcamento(calculados)

@@ -52,7 +52,6 @@
           <form method="post" action="/orcamento/confirmar">
             <input type="hidden" name="titulo" value="{{ dados.titulo }}">
             <input type="hidden" name="cliente_id" value="{{ dados.cliente_id or '' }}">
-            <input type="hidden" name="cliente_nome" value="{{ dados.cliente_nome }}">
             <input type="hidden" name="observacao" value="{{ dados.observacao }}">
             {% for i in dados.itens %}
             <input type="hidden" name="servico_item_id" value="{{ i.servico_id }}">

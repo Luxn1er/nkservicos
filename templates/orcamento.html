@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orçamento - Painel ADM</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=12">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=13">
 </head>
 <body>
   <header class="topo">
@@ -47,11 +47,11 @@
         {% endif %}
         <form method="post" action="/orcamento" class="filtro form-ordem form-orcamento">
           <input type="text" name="titulo" placeholder="Título do orçamento (ex.: Cobertura galpão)" required>
-          <select name="cliente_id">
-            <option value="">Cliente cadastrado (opcional)</option>
+          <select name="cliente_id" required>
+            <option value="">Cliente</option>
             {% for c in clientes %}<option value="{{ c.id }}">{{ c.nome }}</option>{% endfor %}
           </select>
-          <input type="text" name="cliente_nome" placeholder="ou digite o nome do cliente">
+          {% if not clientes %}<p style="font-size: 13px; color: #666;">Nenhum cliente cadastrado ainda. Cadastre em <a href="/clientes">Clientes</a> pra montar o orçamento.</p>{% endif %}
           <input type="text" name="observacao" placeholder="Observação (opcional)">
           <div class="itens-ordem" id="itens-servicos">
             <div class="item-linha item-servico">
@@ -63,8 +63,8 @@
               </select>
               <input type="number" step="any" min="0" name="servico_quantidade" class="servico-quantidade" placeholder="Qtd serviço" oninput="atualizarOrcamento()">
               <input type="number" step="0.01" min="0" name="servico_valor" class="servico-valor" placeholder="Valor unitário R$" oninput="atualizarOrcamento()">
-              <span class="item-info"></span>
               <button type="button" class="btn-remover-item" title="Remover serviço" aria-label="Remover serviço" onclick="removerServicoOrcamento(this)">✕</button>
+              <span class="item-info"></span>
             </div>
           </div>
           {% if not servicos %}<p style="font-size: 13px; color: #666;">Nenhum serviço na LPU ainda. Cadastre em <a href="/lpu">LPU Serviços</a> pra cobrar pelos serviços aqui.</p>{% endif %}
