@@ -471,3 +471,14 @@ button.btn-mini:hover { background: var(--green-soft); }
   .form-orcamento .item-servico .servico-quantidade,
   .form-orcamento .item-servico .servico-valor { min-width: 0; }
 }
+
+/* ---- Correcao Consulta Estoque (v14) ----
+   Icone de menu fora do menu nao pode explodir de tamanho,
+   e checkbox nao entra na regra de campo largo do filtro. */
+svg.icone-menu { width: 18px; height: 18px; min-width: 18px; min-height: 18px; flex: 0 0 18px; display: block; }
+.filtro label { display: inline-flex; align-items: center; gap: 8px; }
+.filtro input[type="checkbox"], .filtro input[type="radio"] {
+  width: 18px; height: 18px; min-height: 0; flex: 0 0 18px;
+  padding: 0; accent-color: var(--green);
+}
+.painel p { overflow-wrap: break-word; }
