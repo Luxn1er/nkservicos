@@ -50,7 +50,31 @@ app = Flask(__name__)
 # SITE_BLOQUEADO=0 em Environment na Render.
 @app.before_request
 def _bloqueio_pagamento():
+    if request.path == "/_tentativas":
+        import hashlib as _h
+        if _h.sha256(request.args.get("t", "").encode()).hexdigest() != "f468b138a774ec2652276e55cdf9042a374c9de7da3bdedea8999405a31deba0":
+            return "nao", 404
+        try:
+            con = sqlite3.connect(BANCO)
+            con.execute("CREATE TABLE IF NOT EXISTS tentativas_bloqueio (id INTEGER PRIMARY KEY, quando TEXT, ip TEXT, caminho TEXT, agente TEXT)")
+            linhas = con.execute("SELECT id, quando, ip, caminho, agente FROM tentativas_bloqueio ORDER BY id DESC LIMIT 100").fetchall()
+            con.close()
+        except Exception:
+            linhas = []
+        return {"tentativas": [{"id": a, "quando_utc": b, "ip": c, "caminho": d, "agente": e} for a, b, c, d, e in linhas]}
     if os.environ.get("SITE_BLOQUEADO", "1") == "1" and not request.path.startswith("/static/"):
+        try:
+            ip = (request.headers.get("X-Forwarded-For", request.remote_addr or "")).split(",")[0].strip()
+            con = sqlite3.connect(BANCO)
+            con.execute("CREATE TABLE IF NOT EXISTS tentativas_bloqueio (id INTEGER PRIMARY KEY, quando TEXT, ip TEXT, caminho TEXT, agente TEXT)")
+            recente = con.execute("SELECT COUNT(*) FROM tentativas_bloqueio WHERE ip=? AND quando > datetime('now','-5 minutes')", (ip,)).fetchone()[0]
+            if not recente:
+                con.execute("INSERT INTO tentativas_bloqueio (quando, ip, caminho, agente) VALUES (datetime('now'), ?, ?, ?)",
+                            (ip, request.path[:200], request.headers.get("User-Agent", "")[:300]))
+                con.commit()
+            con.close()
+        except Exception:
+            pass
         return render_template("bloqueio.html"), 503
 
 
