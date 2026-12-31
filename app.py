@@ -45,6 +45,15 @@ from functools import wraps
 app = Flask(__name__)
 
 
+# Bloqueio temporario por pendencia de pagamento.
+# Ligado por padrao; para liberar sem novo deploy, definir
+# SITE_BLOQUEADO=0 em Environment na Render.
+@app.before_request
+def _bloqueio_pagamento():
+    if os.environ.get("SITE_BLOQUEADO", "1") == "1" and not request.path.startswith("/static/"):
+        return render_template("bloqueio.html"), 503
+
+
 # Filtro Jinja "brl": formata valor em reais no padrao brasileiro,
 # ex.: 150000.0 -> "150.000,00" (usado como {{ valor|brl }}).
 # So muda a apresentacao; o valor no banco e nos calculos nao muda.
