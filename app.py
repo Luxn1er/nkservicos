@@ -2406,6 +2406,77 @@ def orcamento_detalhe(orcamento_id):
 
 
 
+@app.route("/orcamento/<int:orcamento_id>/editar", methods=["GET", "POST"])
+@login_obrigatorio
+def orcamento_editar(orcamento_id):
+    """Editar orcamento ja criado (titulo, cliente, observacao e servicos).
+
+    Todos os usuarios podem, em qualquer status. Se o orcamento ja
+    virou obra, o valor da obra acompanha o novo total.
+    """
+    dados = buscar_orcamento(orcamento_id)
+    if not dados:
+        return redirect(url_for("orcamento", aviso="nao_encontrado"))
+    erro = None
+    if request.method == "POST":
+        itens, erro_itens = ler_itens_orcamento(request.form)
+        cliente_id_txt = (request.form.get("cliente_id") or "").strip()
+        try:
+            cliente_id = int(cliente_id_txt) if cliente_id_txt else None
+        except ValueError:
+            cliente_id = None
+        cliente = next((c for c in listar_clientes()
+                        if c["id"] == cliente_id), None)
+        titulo = (request.form.get("titulo") or "").strip()
+        observacao = (request.form.get("observacao") or "").strip()
+        if not titulo:
+            erro = "Preencha o titulo do orcamento."
+        elif not cliente:
+            erro = "Escolha um cliente cadastrado."
+        elif erro_itens:
+            erro = erro_itens
+        else:
+            resumo = resumo_orcamento(calcular_itens_orcamento(itens))
+            conexao = conectar()
+            try:
+                conexao.execute(
+                    "UPDATE orcamentos SET cliente_id = ?, cliente_nome = ?, "
+                    "titulo = ?, observacao = ? WHERE id = ?",
+                    (cliente_id, cliente["nome"], titulo, observacao,
+                     orcamento_id))
+                conexao.execute(
+                    "DELETE FROM orcamento_itens WHERE orcamento_id = ?",
+                    (orcamento_id,))
+                conexao.executemany(
+                    "INSERT INTO orcamento_itens (orcamento_id, material_id, nome, unidade, quantidade_necessaria, valor_unitario, tipo, servico_id, projeto) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(orcamento_id, i["material_id"], i["nome"], i["unidade"],
+                      i["quantidade_necessaria"], i["valor_unitario"],
+                      i.get("tipo") or "material", i.get("servico_id"),
+                      i.get("projeto") or "") for i in itens],
+                )
+                if dados.get("obra_id"):
+                    conexao.execute(
+                        "UPDATE obras SET valor = ? WHERE id = ?",
+                        (resumo["total"], dados["obra_id"]))
+                conexao.commit()
+            finally:
+                conexao.close()
+            registrar_historico(
+                "Editar orcamento",
+                f'Orcamento nº {orcamento_id} "{titulo}" editado'
+                f' — novo total R$ {resumo["total"]:.2f}.')
+            return redirect(url_for("orcamento_detalhe",
+                                    orcamento_id=orcamento_id,
+                                    aviso="editado"))
+        dados = dict(dados, titulo=titulo, observacao=observacao,
+                     cliente_id=cliente_id)
+    return render_template("orcamento_editar.html", orcamento=dados,
+                           clientes=listar_clientes(),
+                           servicos=listar_servicos_lpu(),
+                           erro=erro, **contexto())
+
+
 @app.route("/orcamento/<int:orcamento_id>/pdf")
 @login_obrigatorio
 def orcamento_pdf(orcamento_id):
