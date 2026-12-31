@@ -496,6 +496,43 @@ def conectar():
     return conexao
 
 
+
+def sincronizar_os_do_orcamento(conexao, orcamento_id):
+    """Faz as O.S. ligadas ao orcamento acompanharem a edicao dele:
+    titulo, cliente, observacao, itens e valor total. O.S. cancelada
+    nao muda (registro encerrado)."""
+    orc = conexao.execute(
+        "SELECT * FROM orcamentos WHERE id = ?", (orcamento_id,)).fetchone()
+    if not orc:
+        return
+    itens = [dict(l) for l in conexao.execute(
+        "SELECT * FROM orcamento_itens WHERE orcamento_id = ? ORDER BY id",
+        (orcamento_id,))]
+    total = round(sum(float(i["quantidade_necessaria"])
+                      * float(i["valor_unitario"]) for i in itens), 2)
+    ordens = [dict(l) for l in conexao.execute(
+        "SELECT numero FROM ordens_servico WHERE orcamento_id = ? "
+        "AND status != 'Cancelada'", (orcamento_id,))]
+    for ordem in ordens:
+        conexao.execute(
+            "UPDATE ordens_servico SET cliente = ?, titulo = ?, "
+            "descricao = ?, valor_total = ? WHERE numero = ?",
+            (orc["cliente_nome"], orc["titulo"], orc["observacao"],
+             total, ordem["numero"]))
+        conexao.execute(
+            "DELETE FROM ordem_servico_itens WHERE os_numero = ?",
+            (ordem["numero"],))
+        conexao.executemany(
+            "INSERT INTO ordem_servico_itens (os_numero, descricao, projeto, "
+            "unidade, quantidade, valor_unitario, valor_total) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(ordem["numero"], i["nome"], i["projeto"] or "",
+              i["unidade"] or "und", float(i["quantidade_necessaria"]),
+              float(i["valor_unitario"]),
+              round(float(i["quantidade_necessaria"])
+                    * float(i["valor_unitario"]), 2)) for i in itens])
+
+
 def criar_banco():
     """Cria as tabelas vazias (so o admin inicial) e limpa os fakes antigos."""
     conexao = conectar()
@@ -761,6 +798,22 @@ def criar_banco():
             )
             print("[NK] Dados fake antigos zerados (limpeza unica); "
                   "sistema pronto para dados reais.", flush=True)
+        # Sincronizacao unica (30/12/2026): O.S. gerada de orcamento que
+        # foi editado antes da sincronizacao existir acompanha o total
+        # novo (ex.: O.S. nº 2, orcamento nº 2 editado p/ R$ 1.800).
+        ja_sincronizou = conexao.execute(
+            "SELECT valor FROM sistema_meta "
+            "WHERE chave = 'os_sincronizada_orcamento_2026_12_30'"
+        ).fetchone()
+        if not ja_sincronizou:
+            for linha in conexao.execute(
+                    "SELECT DISTINCT orcamento_id FROM ordens_servico "
+                    "WHERE orcamento_id IS NOT NULL").fetchall():
+                sincronizar_os_do_orcamento(conexao, linha[0])
+            conexao.execute(
+                "INSERT INTO sistema_meta (chave, valor) VALUES "
+                "('os_sincronizada_orcamento_2026_12_30', '1')")
+            conexao.commit()
         if conexao.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
             # Banco vazio (primeira instalacao ou reset): cria o admin sem
             # senha fixa no codigo. A senha inicial vem de
@@ -2459,6 +2512,7 @@ def orcamento_editar(orcamento_id):
                     conexao.execute(
                         "UPDATE obras SET valor = ? WHERE id = ?",
                         (resumo["total"], dados["obra_id"]))
+                sincronizar_os_do_orcamento(conexao, orcamento_id)
                 conexao.commit()
             finally:
                 conexao.close()
