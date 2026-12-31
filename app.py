@@ -4294,6 +4294,10 @@ def faturamento():
 def historico():
     filtro = (request.args.get("usuario") or "").strip()
     registros = listar_historico(filtro if filtro else None)
+    # Quem acessou (Login/Logout) so o admin ve; a equipe ve
+    # so o historico de lancamentos.
+    if not session.get("is_admin"):
+        registros = [r for r in registros if r["acao"] not in ("Login", "Logout")]
     return render_template("historico.html", registros=registros,
                            filtro=filtro, nomes=listar_nomes_historico(), **contexto())
 
